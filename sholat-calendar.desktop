@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Kalender & Jadwal Sholat
+Comment=Kalender Masehi & Hijriah dengan Jadwal Sholat Bulanan
+Exec=sholat-calendar
+Icon=x-office-calendar
+Terminal=false
+Type=Application
+Categories=Utility;Clock;Calendar;
+StartupNotify=true

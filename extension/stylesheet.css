@@ -1,0 +1,647 @@
+.sholat-next-box {
+    spacing: 7px;
+}
+
+.sholat-next-label {
+    font-weight: 500;
+}
+
+.sholat-panel-text-box {
+    spacing: 5px;
+}
+
+.sholat-panel-name {
+    font-weight: 700;
+}
+
+.sholat-panel-time {
+    font-weight: 600;
+    font-feature-settings: "tnum";
+}
+
+.sholat-panel-sep {
+    opacity: 0.45;
+}
+
+.sholat-panel-countdown {
+    opacity: 0.80;
+    font-weight: 500;
+    font-feature-settings: "tnum";
+}
+
+.sholat-panel-countdown-urgent {
+    background-color: rgba(53, 132, 228, 0.28);
+    border: 1px solid rgba(98, 160, 234, 0.50);
+    border-radius: 99px;
+    padding: 1px 7px;
+    color: #8cc2ff;
+    font-weight: 700;
+    font-size: 0.90em;
+    font-feature-settings: "tnum";
+}
+
+.sholat-panel-hijri {
+    opacity: 0.82;
+    font-weight: 500;
+}
+
+/* ========================================================
+   NUSA CARD STYLES
+   ======================================================== */
+.nusa-card-container {
+    width: 496px;
+    background-color: rgba(18, 18, 22, 0.98);
+    border-radius: 20px;
+    padding: 16px 18px 14px 18px;
+    margin: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 10px 24px rgba(66, 133, 244, 0.28);
+}
+
+.nusa-header-title {
+    font-size: 1.22em;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.1;
+}
+
+.nusa-header-city {
+    font-size: 0.76em;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.55);
+    letter-spacing: 0.5px;
+    margin-top: 1px;
+}
+
+.nusa-header-qibla {
+    font-size: 0.72em;
+    font-weight: 600;
+    color: rgba(180, 215, 255, 0.85);
+}
+
+.nusa-qibla-btn {
+    margin-top: 4px;
+    padding: 2px 8px 2px 5px;
+    border-radius: 99px;
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.nusa-qibla-btn:hover {
+    background-color: rgba(53, 132, 228, 0.18);
+    border-color: rgba(98, 160, 234, 0.38);
+}
+
+.nusa-qibla-btn-hint {
+    font-size: 0.76em;
+    color: rgba(180, 215, 255, 0.60);
+    margin-left: 4px;
+    margin-right: 2px;
+}
+
+.nusa-qibla-btn:hover .nusa-qibla-btn-hint {
+    color: rgba(220, 238, 255, 0.95);
+}
+
+.nusa-header-date {
+    font-size: 0.88em;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.nusa-next-sub {
+    font-size: 0.8em;
+    color: rgba(255, 255, 255, 0.45);
+    font-weight: 500;
+}
+
+.nusa-next-name {
+    font-size: 1.85em;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.nusa-next-time {
+    font-size: 1.05em;
+    font-weight: bold;
+    color: #ffffff;
+}
+
+.nusa-next-countdown {
+    font-size: 1.05em;
+    font-weight: bold;
+    color: #3584e4;
+}
+
+.nusa-dhuha-row {
+    margin-top: 7px;
+}
+
+.nusa-dhuha-name {
+    font-size: 0.74em;
+    color: rgba(255, 255, 255, 0.48);
+    font-weight: 500;
+}
+
+.nusa-dhuha-time {
+    font-size: 0.74em;
+    color: rgba(180, 215, 255, 0.85);
+    font-weight: 600;
+    margin-left: 4px;
+}
+
+.nusa-prayer-col-name {
+    font-size: 0.76em;
+    color: rgba(255, 255, 255, 0.45);
+    font-weight: normal;
+}
+
+.nusa-prayer-col-time {
+    font-size: 0.78em;
+    font-weight: normal;
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.nusa-prayer-col-active {
+    font-size: 0.76em;
+    font-weight: normal;
+    color: #ffffff;
+}
+
+.nusa-prayer-col-active-time {
+    font-size: 0.78em;
+    font-weight: normal;
+    color: #3584e4;
+}
+
+/* ========================================================
+   CLASSIC MODE STYLES
+   ======================================================== */
+.sholat-classic-row {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+/* ========================================================
+   CAROUSEL & CALENDAR CARD STYLES
+   ======================================================== */
+.card-nav-btn {
+    padding: 3px 9px;
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.08);
+    font-size: 0.78em;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.card-nav-btn:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+.card-gear-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    min-height: 24px;
+    border-radius: 8px;
+    padding: 0;
+    margin: 0;
+    text-align: center;
+}
+
+.card-gear-icon {
+    icon-size: 14px;
+    color: rgba(255, 255, 255, 0.80);
+}
+
+.card-gear-btn:hover .card-gear-icon {
+    color: #ffffff;
+}
+
+.card-nav-dots {
+    spacing: 2px;
+}
+
+.card-dot-btn {
+    padding: 4px 2px;
+    margin: 0;
+    border-radius: 6px;
+}
+
+.card-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+.card-dot-btn:hover .card-dot {
+    background-color: rgba(255, 255, 255, 0.50);
+}
+
+.card-dot-active {
+    width: 14px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: #3584e4;
+}
+
+/* ========================================================
+   CALENDAR SPLIT (2-COLUMN) STYLES
+   ======================================================== */
+.calendar-split-date-title {
+    font-size: 0.94em;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.2;
+}
+
+.calendar-split-hijri-sub {
+    font-size: 0.74em;
+    font-weight: 600;
+    color: rgba(180, 215, 255, 0.75);
+    margin-top: 2px;
+}
+
+.calendar-split-prayer-box {
+    background-color: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 4px 10px;
+    margin-top: 4px;
+}
+
+.calendar-split-prayer-row {
+    padding-top: 1px;
+    padding-bottom: 1px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.calendar-split-prayer-name {
+    font-size: 0.75em;
+    color: rgba(255, 255, 255, 0.70);
+    font-weight: 500;
+}
+
+.calendar-split-prayer-time {
+    font-size: 0.81em;
+    font-weight: 700;
+    color: #3584e4;
+    font-family: monospace;
+    font-feature-settings: "tnum";
+    text-align: right;
+    min-width: 48px;
+}
+
+.calendar-split-legend {
+    margin-top: 6px;
+}
+
+.calendar-header-title {
+    font-size: 0.92em;
+    font-weight: 800;
+    color: #ffffff;
+    text-align: center;
+}
+
+.calendar-header-sub {
+    font-size: 0.66em;
+    font-weight: 600;
+    color: rgba(180, 215, 255, 0.68);
+    margin-top: 1px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.calendar-nav-arrow-btn {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    border-radius: 8px;
+    padding: 0;
+    margin: 0;
+    text-align: center;
+    background-color: rgba(255, 255, 255, 0.07);
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 1.15em;
+    font-weight: bold;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.calendar-nav-arrow-btn:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+.calendar-day-header {
+    width: 32px;
+    height: 20px;
+    text-align: center;
+    font-size: 0.74em;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.45);
+    margin: 0;
+    padding: 0;
+}
+
+.calendar-day-header-sun {
+    color: #ff7800;
+}
+
+.calendar-day-header-fri {
+    color: #57e389;
+}
+
+.calendar-date-cell {
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    max-width: 26px;
+    max-height: 26px;
+    border-radius: 13px;
+    margin: 0;
+    padding: 0;
+    border: 1.5px solid transparent;
+    font-size: 0.78em;
+    font-weight: 600;
+    color: #ffffff;
+    font-feature-settings: "tnum";
+    text-align: center;
+}
+
+.calendar-date-cell-dim {
+    color: rgba(255, 255, 255, 0.22);
+    font-weight: normal;
+}
+
+.calendar-date-cell:hover {
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.calendar-today-badge {
+    background-color: #3584e4;
+    border-radius: 13px;
+    color: #ffffff;
+    font-weight: 800;
+}
+
+.calendar-selected-badge {
+    border: 1.5px solid #3584e4;
+    background-color: rgba(53, 132, 228, 0.25);
+    border-radius: 13px;
+    color: #ffffff;
+}
+
+.calendar-fasting-dot {
+    width: 3px;
+    height: 3px;
+    min-width: 3px;
+    min-height: 3px;
+    border-radius: 1.5px;
+    margin-top: 1px;
+}
+
+.calendar-detail-badge {
+    font-size: 0.74em;
+    font-weight: 600;
+    text-align: left;
+    height: 18px;
+    min-height: 18px;
+    margin: 0;
+    padding: 0;
+}
+
+/* ========================================================
+   LIGHT THEME OVERRIDES (.nusa-card-light)
+   ======================================================== */
+.nusa-card-light {
+    background-color: rgba(247, 248, 252, 0.98);
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    box-shadow: 0 10px 24px rgba(28, 113, 216, 0.16);
+}
+
+.nusa-card-light .nusa-header-title,
+.nusa-card-light .nusa-next-name,
+.nusa-card-light .nusa-next-time,
+.nusa-card-light .nusa-prayer-col-active,
+.nusa-card-light .calendar-split-date-title,
+.nusa-card-light .calendar-header-title {
+    color: #1e2024;
+}
+
+.nusa-card-light .nusa-header-city {
+    color: rgba(30, 32, 36, 0.62);
+}
+
+.nusa-card-light .nusa-header-qibla {
+    color: rgba(28, 113, 216, 0.92);
+}
+
+.nusa-card-light .nusa-qibla-btn {
+    background-color: rgba(28, 113, 216, 0.06);
+    border: 1px solid rgba(28, 113, 216, 0.14);
+}
+
+.nusa-card-light .nusa-qibla-btn:hover {
+    background-color: rgba(28, 113, 216, 0.14);
+    border-color: rgba(28, 113, 216, 0.35);
+}
+
+.nusa-card-light .nusa-qibla-btn-hint {
+    color: rgba(28, 113, 216, 0.65);
+}
+
+.nusa-card-light .nusa-qibla-btn:hover .nusa-qibla-btn-hint {
+    color: #1c71d8;
+}
+
+.nusa-card-light .nusa-header-date,
+.nusa-card-light .nusa-prayer-col-time {
+    color: rgba(30, 32, 36, 0.80);
+}
+
+.nusa-card-light .nusa-next-sub,
+.nusa-card-light .nusa-prayer-col-name,
+.nusa-card-light .nusa-dhuha-name {
+    color: rgba(30, 32, 36, 0.55);
+}
+
+.nusa-card-light .nusa-next-countdown,
+.nusa-card-light .nusa-prayer-col-active-time,
+.nusa-card-light .calendar-split-prayer-time {
+    color: #1c71d8;
+}
+
+.nusa-card-light .nusa-dhuha-time,
+.nusa-card-light .calendar-split-hijri-sub,
+.nusa-card-light .calendar-header-sub {
+    color: rgba(28, 113, 216, 0.88);
+}
+
+.nusa-card-light .card-nav-btn {
+    background-color: rgba(0, 0, 0, 0.06);
+    color: rgba(30, 32, 36, 0.88);
+}
+
+.nusa-card-light .card-nav-btn:hover {
+    background-color: rgba(0, 0, 0, 0.12);
+    color: #1e2024;
+}
+
+.nusa-card-light .card-gear-icon {
+    color: rgba(30, 32, 36, 0.78);
+}
+
+.nusa-card-light .card-gear-btn:hover .card-gear-icon {
+    color: #1e2024;
+}
+
+.nusa-card-light .card-dot {
+    background-color: rgba(0, 0, 0, 0.18);
+}
+
+.nusa-card-light .card-dot-active {
+    background-color: #1c71d8;
+}
+
+.nusa-card-light .calendar-split-prayer-box {
+    background-color: rgba(0, 0, 0, 0.03);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.nusa-card-light .calendar-split-prayer-row {
+    border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+}
+
+.nusa-card-light .calendar-split-prayer-name {
+    color: rgba(30, 32, 36, 0.75);
+}
+
+.nusa-card-light .calendar-nav-arrow-btn {
+    background-color: rgba(0, 0, 0, 0.05);
+    color: rgba(30, 32, 36, 0.85);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.nusa-card-light .calendar-nav-arrow-btn:hover {
+    background-color: rgba(0, 0, 0, 0.12);
+    color: #1e2024;
+}
+
+.nusa-card-light .calendar-day-header {
+    color: rgba(30, 32, 36, 0.50);
+}
+
+.nusa-card-light .calendar-day-header-sun {
+    color: #e66100;
+}
+
+.nusa-card-light .calendar-day-header-fri {
+    color: #26a269;
+}
+
+.nusa-card-light .calendar-date-cell {
+    color: #1e2024;
+}
+
+.nusa-card-light .calendar-date-cell-dim {
+    color: rgba(30, 32, 36, 0.28);
+}
+
+.nusa-card-light .calendar-date-cell:hover {
+    background-color: rgba(0, 0, 0, 0.09);
+}
+
+.nusa-card-light .calendar-today-badge {
+    background-color: #1c71d8;
+    color: #ffffff;
+}
+
+.nusa-card-light .calendar-selected-badge {
+    border: 1.5px solid #1c71d8;
+    background-color: rgba(28, 113, 216, 0.14);
+    color: #1e2024;
+}
+
+.nusa-card-light .card-dot-btn:hover .card-dot {
+    background-color: rgba(0, 0, 0, 0.36);
+}
+
+/* ========================================================
+   QIBLA COMPASS CARD STYLES
+   ======================================================== */
+.qibla-compass-cardinal {
+    font-size: 0.68em;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.58);
+}
+
+.qibla-compass-cardinal-north {
+    font-size: 0.72em;
+    font-weight: 800;
+    color: #ff7800;
+}
+
+.qibla-detail-title {
+    font-size: 0.98em;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.2;
+}
+
+.qibla-detail-city {
+    font-size: 0.74em;
+    font-weight: 600;
+    color: rgba(180, 215, 255, 0.78);
+    margin-top: 2px;
+    letter-spacing: 0.4px;
+}
+
+.qibla-detail-note {
+    font-size: 0.70em;
+    color: rgba(255, 255, 255, 0.45);
+    margin-top: 8px;
+}
+
+.nusa-card-light .qibla-compass-cardinal {
+    color: rgba(30, 32, 36, 0.60);
+}
+
+.nusa-card-light .qibla-compass-cardinal-north {
+    color: #e66100;
+}
+
+.nusa-card-light .qibla-detail-title {
+    color: #1e2024;
+}
+
+.nusa-card-light .qibla-detail-city {
+    color: rgba(28, 113, 216, 0.88);
+}
+
+.nusa-card-light .qibla-detail-note {
+    color: rgba(30, 32, 36, 0.52);
+}
+
+/* ========================================================
+   ARABIC FONT (TAJAWAL)
+   ======================================================== */
+.sholat-font-ar,
+.sholat-font-ar StLabel,
+.sholat-font-ar StButton {
+    font-family: "Tajawal", "Noto Sans Arabic", sans-serif;
+}
+
+.nusa-card-ar .calendar-split-prayer-time {
+    font-family: "Tajawal", "Noto Sans Arabic", sans-serif;
+}
+
+.nusa-card-ar .nusa-header-city,
+.nusa-card-ar .qibla-detail-city {
+    letter-spacing: 0;
+}

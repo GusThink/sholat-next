@@ -1,0 +1,285 @@
+#!/bin/bash
+
+CFG="$HOME/.config/sholat/config"
+CACHE_BASE="$HOME/.cache/sholat"
+NOTIF_DIR="$CACHE_BASE/notified"
+
+[[ -f "$CFG" ]] || { echo "Jalankan sholat-setup"; exit 0; }
+source "$CFG"
+
+# Nilai koreksi default jika belum ada
+KOREKSI_SUBUH=${KOREKSI_SUBUH:-0}
+KOREKSI_TERBIT=${KOREKSI_TERBIT:-0}
+KOREKSI_DZUHUR=${KOREKSI_DZUHUR:-0}
+KOREKSI_ASHAR=${KOREKSI_ASHAR:-0}
+KOREKSI_MAGHRIB=${KOREKSI_MAGHRIB:-0}
+KOREKSI_ISYA=${KOREKSI_ISYA:-0}
+NOTIF_ENABLED=${NOTIF_ENABLED:-true}
+COUNTRY=${COUNTRY:-ID}
+COUNTRY_NAME=${COUNTRY_NAME:-Indonesia}
+CALC_METHOD=${CALC_METHOD:-4}
+LANGUAGE=${LANGUAGE:-id}
+
+TODAY=$(date +%Y-%m-%d)
+YEAR_MONTH=$(date +%Y-%m)
+NOW=$(date +%s)
+
+CACHE_DIR="$CACHE_BASE/$YEAR_MONTH"
+CACHE_FILE="$CACHE_DIR/$TODAY.json"
+
+mkdir -p "$CACHE_DIR" "$NOTIF_DIR"
+
+# ===============================
+# FETCH HARIAN (ONLINE → CACHE)
+# ===============================
+if [[ ! -f "$CACHE_FILE" ]]; then
+  if [[ "$COUNTRY" == "ID" ]]; then
+    DATA=$(curl -fsS \
+      --connect-timeout 3 --max-time 6 \
+      "https://api.myquran.com/v2/sholat/jadwal/$CITY_ID/$TODAY" \
+      2>/dev/null)
+
+    if echo "$DATA" | jq -e '.status == true' >/dev/null 2>&1; then
+      echo "$DATA" | jq '.data.jadwal
+        | {subuh, terbit, dzuhur, ashar, maghrib, isya}' \
+        > "$CACHE_FILE"
+    fi
+  else
+    DATA=$(curl -4 -L -fsS \
+      --connect-timeout 4 --max-time 8 \
+      "https://api.aladhan.com/v1/timingsByCity?city=${CITY_NAME}&country=${COUNTRY_NAME}&method=${CALC_METHOD}" \
+      2>/dev/null)
+
+    if echo "$DATA" | jq -e '.code == 200' >/dev/null 2>&1; then
+      echo "$DATA" | jq '.data.timings
+        | {
+            subuh: (.Fajr | split(" ")[0][0:5]),
+            terbit: (.Sunrise | split(" ")[0][0:5]),
+            dzuhur: (.Dhuhr | split(" ")[0][0:5]),
+            ashar: (.Asr | split(" ")[0][0:5]),
+            maghrib: (.Maghrib | split(" ")[0][0:5]),
+            isya: (.Isha | split(" ")[0][0:5])
+          }' \
+        > "$CACHE_FILE"
+
+      # Also cache Hijri date from Aladhan
+      h_day=$(echo "$DATA" | jq -r '.data.date.hijri.day // empty')
+      h_month=$(echo "$DATA" | jq -r '.data.date.hijri.month.number // empty')
+      h_month_en=$(echo "$DATA" | jq -r '.data.date.hijri.month.en // empty')
+      h_year=$(echo "$DATA" | jq -r '.data.date.hijri.year // empty')
+      if [[ -n "$h_day" && -n "$h_year" ]]; then
+        HIJRI_CACHE_DIR="$CACHE_BASE/hijri"
+        mkdir -p "$HIJRI_CACHE_DIR"
+        HIJRI_CACHE="$HIJRI_CACHE_DIR/$TODAY-${KOREKSI_HIJRI:-0}.json"
+        cat <<EOF > "$HIJRI_CACHE"
+{"status":true,"data":{"date":["$h_year-$(printf "%02d" "$h_month")-$(printf "%02d" "$h_day")","$h_day","$h_month_en","$h_year"]}}
+EOF
+      fi
+    fi
+  fi
+fi
+
+# ===============================
+# FETCH HIJRIAH (ONLINE → CACHE)
+# ===============================
+HIJRI_CACHE_DIR="$CACHE_BASE/hijri"
+HIJRI_CACHE="$HIJRI_CACHE_DIR/$TODAY-${KOREKSI_HIJRI:-0}.json"
+mkdir -p "$HIJRI_CACHE_DIR"
+
+if [[ ! -f "$HIJRI_CACHE" ]]; then
+  HIJRI_TARGET_DATE="$TODAY"
+  if [[ "${KOREKSI_HIJRI:-0}" -ne 0 ]]; then
+    HIJRI_TARGET_DATE=$(date -d "$TODAY ${KOREKSI_HIJRI} day" +%Y-%m-%d 2>/dev/null || echo "$TODAY")
+  fi
+  HIJRI_DATA=$(curl -fsS \
+    --connect-timeout 2 --max-time 4 \
+    "https://api.myquran.com/v3/cal/hijr/$HIJRI_TARGET_DATE?method=islamic-umalqura" \
+    2>/dev/null)
+  if echo "$HIJRI_DATA" | jq -e '.status == true' >/dev/null 2>&1; then
+    echo "$HIJRI_DATA" > "$HIJRI_CACHE"
+  fi
+fi
+
+# ===============================
+# OFFLINE MODE
+# ===============================
+if [[ ! -f "$CACHE_FILE" ]]; then
+  echo "Jadwal belum tersedia"
+  exit 0
+fi
+
+DATA=$(cat "$CACHE_FILE")
+
+# ===============================
+# PARSE JADWAL + KOREKSI WAKTU
+# ===============================
+adjust_time() {
+  local t="$1"
+  local adj="${2:-0}"
+  if [[ -n "$t" && "$t" != "null" && "$adj" -ne 0 ]]; then
+    date -d "$TODAY $t $adj minutes" +%H:%M 2>/dev/null || echo "$t"
+  else
+    echo "$t"
+  fi
+}
+
+declare -A prayers=(
+  [Subuh]="$(adjust_time "$(jq -r '.subuh' <<< "$DATA")" "$KOREKSI_SUBUH")"
+  [Terbit]="$(jq -r '.terbit' <<< "$DATA")"
+  [Dzuhur]="$(adjust_time "$(jq -r '.dzuhur' <<< "$DATA")" "$KOREKSI_DZUHUR")"
+  [Ashar]="$(adjust_time "$(jq -r '.ashar' <<< "$DATA")" "$KOREKSI_ASHAR")"
+  [Maghrib]="$(adjust_time "$(jq -r '.maghrib' <<< "$DATA")" "$KOREKSI_MAGHRIB")"
+  [Isya]="$(adjust_time "$(jq -r '.isya' <<< "$DATA")" "$KOREKSI_ISYA")"
+)
+
+# ===============================
+# NOTIFIKASI WAKTU SHOLAT
+# ===============================
+notify_sholat() {
+  notify-send \
+    --urgency=critical \
+    --expire-time=0 \
+    --app-name="Waktu Sholat" \
+    "Waktu Sholat" \
+    "Saatnya sholat $1 ($2)"
+}
+
+notify_pre_sholat() {
+  notify-send \
+    --urgency=normal \
+    --expire-time=15000 \
+    --app-name="Waktu Sholat" \
+    "Pengingat Waktu Sholat" \
+    "10 menit lagi menuju waktu sholat $1 ($2)"
+}
+
+if [[ "$NOTIF_ENABLED" == "true" ]]; then
+  for name in Subuh Dzuhur Ashar Maghrib Isya; do
+    t="${prayers[$name]}"
+    ts=$(date -d "$TODAY $t" +%s 2>/dev/null) || continue
+
+    flag_pre="$NOTIF_DIR/$TODAY-$name-10min"
+    flag_exact="$NOTIF_DIR/$TODAY-$name"
+
+    # Notifikasi pengingat 10 menit sebelum waktu sholat
+    diff_pre=$((ts - NOW))
+    if [[ $diff_pre -le 600 && $diff_pre -gt 0 && ! -f "$flag_pre" ]]; then
+      notify_pre_sholat "$name" "$t"
+      touch "$flag_pre"
+    fi
+
+    # Notifikasi tepat saat waktu sholat masuk
+    if [[ $NOW -ge $ts && ! -f "$flag_exact" ]]; then
+      diff=$((NOW - ts))
+      if [[ $diff -le 1200 ]]; then
+        notify_sholat "$name" "$t"
+      fi
+      touch "$flag_exact"
+    fi
+  done
+else
+  # Jika notif mati, tandai flag agar tidak menumpuk saat dihidupkan
+  for name in Subuh Dzuhur Ashar Maghrib Isya; do
+    t="${prayers[$name]}"
+    ts=$(date -d "$TODAY $t" +%s 2>/dev/null) || continue
+    flag_pre="$NOTIF_DIR/$TODAY-$name-10min"
+    flag_exact="$NOTIF_DIR/$TODAY-$name"
+    diff_pre=$((ts - NOW))
+    [[ $diff_pre -le 600 ]] && touch "$flag_pre"
+    [[ $NOW -ge $ts && ! -f "$flag_exact" ]] && touch "$flag_exact"
+  done
+fi
+
+# ===============================
+# LOCALIZATION (id, en, ar)
+# ===============================
+case "$LANGUAGE" in
+  en)
+    L_SUBUH="Fajr"; L_TERBIT="Sunrise"; L_DZUHUR="Dhuhr"; L_ASHAR="Asr"; L_MAGHRIB="Maghrib"; L_ISYA="Isha"
+    L_JAM="h"; L_MENIT="min"
+    ;;
+  ar)
+    L_SUBUH="الفجر"; L_TERBIT="الشروق"; L_DZUHUR="الظهر"; L_ASHAR="العصر"; L_MAGHRIB="المغرب"; L_ISYA="العشاء"
+    L_JAM="س"; L_MENIT="د"
+    ;;
+  *)
+    L_SUBUH="Subuh"; L_TERBIT="Terbit"; L_DZUHUR="Dzuhur"; L_ASHAR="Ashar"; L_MAGHRIB="Maghrib"; L_ISYA="Isya"
+    L_JAM="jam"; L_MENIT="menit"
+    ;;
+esac
+
+get_localized_name() {
+  case "$1" in
+    Subuh) echo "$L_SUBUH" ;;
+    Terbit) echo "$L_TERBIT" ;;
+    Dzuhur) echo "$L_DZUHUR" ;;
+    Ashar) echo "$L_ASHAR" ;;
+    Maghrib) echo "$L_MAGHRIB" ;;
+    Isya) echo "$L_ISYA" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# ===============================
+# ESTIMASI SHOLAT TERDEKAT
+# ===============================
+for name in Subuh Terbit Dzuhur Ashar Maghrib Isya; do
+  t="${prayers[$name]}"
+  ts=$(date -d "$TODAY $t" +%s 2>/dev/null)
+
+  [[ $ts -le $NOW ]] && continue
+
+  diff=$((ts - NOW))
+  jam=$((diff / 3600))
+  menit=$(((diff % 3600) / 60))
+  detik=$((diff % 60))
+
+  display_name=$(get_localized_name "$name")
+  if [[ $diff -le 600 && "$name" != "Terbit" ]]; then
+    printf "%s %s • %dm %02ds\n" "$display_name" "$t" "$menit" "$detik"
+  elif [[ $jam -gt 0 ]]; then
+    echo "$display_name $t • $jam $L_JAM $menit $L_MENIT"
+  else
+    echo "$display_name $t • $menit $L_MENIT"
+  fi
+  exit 0
+done
+
+# ===============================
+# SUBUH BESOK
+# ===============================
+TOMORROW=$(date -d "tomorrow" +%Y-%m-%d)
+TOMORROW_YEAR_MONTH=$(date -d "tomorrow" +%Y-%m)
+TOMORROW_CACHE="$CACHE_BASE/$TOMORROW_YEAR_MONTH/$TOMORROW.json"
+
+if [[ -f "$TOMORROW_CACHE" ]]; then
+    raw_subuh=$(jq -r '.subuh' "$TOMORROW_CACHE")
+    t=$(date -d "$TOMORROW $raw_subuh ${KOREKSI_SUBUH:-0} minutes" +%H:%M 2>/dev/null || echo "$raw_subuh")
+    ts=$(date -d "$TOMORROW $t" +%s 2>/dev/null)
+
+    if [[ -n "$ts" ]]; then
+        diff=$((ts - NOW))
+        jam=$((diff / 3600))
+        menit=$(((diff % 3600) / 60))
+        detik=$((diff % 60))
+
+        subuh_name=$(get_localized_name "Subuh")
+        flag_pre="$NOTIF_DIR/$TOMORROW-Subuh-10min"
+        if [[ "$NOTIF_ENABLED" == "true" && $diff -le 600 && $diff -gt 0 && ! -f "$flag_pre" ]]; then
+            notify_pre_sholat "$subuh_name" "$t"
+            touch "$flag_pre"
+        fi
+
+        if [[ $diff -le 600 ]]; then
+            printf "%s %s • %dm %02ds\n" "$subuh_name" "$t" "$menit" "$detik"
+        elif [[ $jam -gt 0 ]]; then
+            echo "$subuh_name $t • $jam $L_JAM $menit $L_MENIT"
+        else
+            echo "$subuh_name $t • $menit $L_MENIT"
+        fi
+
+        exit 0
+    fi
+fi
+
+echo "Jadwal Subuh besok belum tersedia"

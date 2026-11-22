@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+import sys
+import os
+import json
+import datetime
+import urllib.request
+import urllib.error
+
+import gi
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+from gi.repository import Gtk, Adw, GLib, Pango, Gio
+
+HIJRI_MONTHS = [
+    "", "Muharram", "Safar", "Rabi'ul Awwal", "Rabi'ul Akhir",
+    "Jumadil Ula", "Jumadil Akhir", "Rajab", "Sya'ban",
+    "Ramadhan", "Syawwal", "Dzulqa'dah", "Dzulhijjah"
+]
+
+GREGORIAN_MONTHS = [
+    "", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+]
+
+DAY_NAMES = ["Ahad", "Senin", "Selasa", "Rabu", "Kamis", "Jum'at", "Sabtu"]
+
+def gregorian_to_jd(year, month, day):
+    if month <= 2:
+        year -= 1
+        month += 12
+    A = year // 100
+    B = 2 - A + (A // 4)
+    return int(365.25 * (year + 4716)) + int(30.6001 * (month + 1)) + day + B - 1524.5
+
+def jd_to_hijri(jd, adj=0):
+    jd = jd + adj
+    l = int(jd - 1948440 + 10632)
+    n = (l - 1) // 10631
+    l = l - 10631 * n + 354
+    j = ((10985 - l) // 5316) * ((50 * l) // 17719) + (l // 5670) * ((43 * l) // 15238)
+    l = l - ((30 - j) // 15) * ((17719 * j) // 50) - (j // 16) * ((15238 * j) // 43) + 29
+    m = (24 * l) // 709
+    d = l - (709 * m) // 24
+    y = 30 * n + j - 30
+    return y, m, d
+
+def get_hijri_date(dt, adj=0):
+    jd = gregorian_to_jd(dt.year, dt.month, dt.day)
+    hy, hm, hd = jd_to_hijri(jd, adj)
+    m_name = HIJRI_MONTHS[hm] if 1 <= hm <= 12 else f"Bulan {hm}"
+    return hd, hm, hy, m_name
+
+class SholatCalendarWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Kalender & Jadwal Sholat")
+        self.set_default_size(780, 720)
+
+        self.home = os.path.expanduser("~")
+        self.config = self.load_config()
+        self.today = datetime.date.today()
+        self.curr_year = self.today.year
+        self.curr_month = self.today.month
+        self.selected_date = self.today
+        self.month_schedule = {}
+
+        self.setup_ui()
+        self.load_month_data(self.curr_year, self.curr_month)
+
+    def load_config(self):
+        cfg_path = os.path.join(self.home, ".config", "sholat", "config")
+        cfg = {
+            "CITY_ID": "0606",
+            "CITY_NAME": "KAB. SAROLANGUN",
+            "KOREKSI_HIJRI": 0,
+            "KOREKSI_SUBUH": 0,
+            "KOREKSI_DZUHUR": 0,
+            "KOREKSI_ASHAR": 0,
+            "KOREKSI_MAGHRIB": 0,
+            "KOREKSI_ISYA": 0,
+        }
+        if os.path.exists(cfg_path):
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if "=" in line and not line.startswith("#"):
+                        k, v = line.split("=", 1)
+                        k = k.strip()
+                        v = v.strip().strip('"').strip("'")
+                        if k.startswith("KOREKSI_"):
+                            try:
+                                cfg[k] = int(v)
+                            except ValueError:
+                                pass
+                        else:
+                            cfg[k] = v
+        return cfg
+
+    def setup_ui(self):
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.set_content(main_box)
+
+        # Header Bar
+        header = Adw.HeaderBar()
+        main_box.append(header)
+
+        # Prev / Next Month Controls
+        nav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        btn_prev = Gtk.Button(icon_name="go-previous-symbolic")
+        btn_prev.set_tooltip_text("Bulan Sebelumnya")
+        btn_prev.connect("clicked", self.on_prev_month)
+        nav_box.append(btn_prev)
+
+        btn_today = Gtk.Button(label="Hari Ini")
+        btn_today.set_tooltip_text("Kembali ke Hari Ini")
+        btn_today.connect("clicked", self.on_today_clicked)
+        nav_box.append(btn_today)
+
+        btn_next = Gtk.Button(icon_name="go-next-symbolic")
+        btn_next.set_tooltip_text("Bulan Berikutnya")
+        btn_next.connect("clicked", self.on_next_month)
+        nav_box.append(btn_next)
+
+        header.pack_start(nav_box)
+
+        # Title widget (Title + Subtitle)
+        self.title_widget = Adw.WindowTitle(
+            title="Kalender Sholat",
+            subtitle=self.config.get("CITY_NAME", "")
+        )
+        header.set_title_widget(self.title_widget)
+
+        # Scrollable container
+        scrolled = Gtk.ScrolledWindow()
+        scrolled.set_vexpand(True)
+        main_box.append(scrolled)
+
+        content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        content_box.set_margin_top(16)
+        content_box.set_margin_bottom(16)
+        content_box.set_margin_start(20)
+        content_box.set_margin_end(20)
+        scrolled.set_child(content_box)
+
+        # Month Banner Card
+        self.banner_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.banner_card.add_css_class("card")
+        self.banner_card.set_margin_bottom(8)
+        self.banner_card.set_padding = 12
+
+        banner_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        banner_inner.set_margin_top(12)
+        banner_inner.set_margin_bottom(12)
+        banner_inner.set_margin_start(16)
+        banner_inner.set_margin_end(16)
+
+        banner_left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        banner_left.set_hexpand(True)
+        self.lbl_month_greg = Gtk.Label(label="", xalign=0)
+        self.lbl_month_greg.add_css_class("title-1")
+        banner_left.append(self.lbl_month_greg)
+
+        self.lbl_month_hijri = Gtk.Label(label="", xalign=0)
+        self.lbl_month_hijri.add_css_class("dim-label")
+        self.lbl_month_hijri.add_css_class("title-4")
+        banner_left.append(self.lbl_month_hijri)
+        banner_inner.append(banner_left)
+
+        city_badge = Gtk.Label(label=f"📍 {self.config.get('CITY_NAME', '')}")
+        city_badge.add_css_class("heading")
+        city_badge.add_css_class("dim-label")
+        banner_inner.append(city_badge)
+
+        self.banner_card.append(banner_inner)
+        content_box.append(self.banner_card)
+
+        # Days of week header (Min - Sab)
+        days_header = Gtk.Grid()
+        days_header.set_column_homogeneous(True)
+        for i, dname in enumerate(DAY_NAMES):
+            lbl = Gtk.Label(label=dname)
+            lbl.add_css_class("heading")
+            if i == 0 or i == 5: # Ahad / Jumat
+                lbl.add_css_class("accent")
+            else:
+                lbl.add_css_class("dim-label")
+            days_header.attach(lbl, i, 0, 1, 1)
+        content_box.append(days_header)
+
+        # Calendar Grid Container
+        self.grid_container = Gtk.Grid()
+        self.grid_container.set_column_homogeneous(True)
+        self.grid_container.set_row_spacing(8)
+        self.grid_container.set_column_spacing(8)
+        content_box.append(self.grid_container)
+
+        # Separator
+        content_box.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        # Detail Box for Selected Date
+        self.detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.detail_card.add_css_class("card")
+        self.detail_card.set_margin_top(4)
+
+        detail_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        detail_inner.set_margin_top(14)
+        detail_inner.set_margin_bottom(14)
+        detail_inner.set_margin_start(16)
+        detail_inner.set_margin_end(16)
+
+        # Detail Header (Date + Badge)
+        det_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.lbl_sel_date = Gtk.Label(label="", xalign=0)
+        self.lbl_sel_date.add_css_class("title-2")
+        self.lbl_sel_date.set_hexpand(True)
+        det_head.append(self.lbl_sel_date)
+
+        self.lbl_fasting_badge = Gtk.Label(label="")
+        self.lbl_fasting_badge.add_css_class("heading")
+        det_head.append(self.lbl_fasting_badge)
+        detail_inner.append(det_head)
+
+        self.lbl_sel_hijri = Gtk.Label(label="", xalign=0)
+        self.lbl_sel_hijri.add_css_class("dim-label")
+        self.lbl_sel_hijri.add_css_class("title-4")
+        detail_inner.append(self.lbl_sel_hijri)
+
+        # Prayer times row
+        self.prayer_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.prayer_box.set_homogeneous(True)
+        self.prayer_box.set_margin_top(6)
+
+        self.prayer_labels = {}
+        for p_name in ["Imsak", "Subuh", "Terbit", "Dzuhur", "Ashar", "Maghrib", "Isya"]:
+            p_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            p_card.add_css_class("card")
+            p_card.set_margin_top(4)
+            p_card.set_margin_bottom(4)
+
+            p_title = Gtk.Label(label=p_name)
+            p_title.add_css_class("caption")
+            p_title.add_css_class("dim-label")
+            p_title.set_margin_top(6)
+
+            p_time = Gtk.Label(label="--:--")
+            p_time.add_css_class("heading")
+            p_time.set_margin_bottom(6)
+
+            p_card.append(p_title)
+            p_card.append(p_time)
+            self.prayer_labels[p_name.lower()] = p_time
+            self.prayer_box.append(p_card)
+
+        detail_inner.append(self.prayer_box)
+        self.detail_card.append(detail_inner)
+        content_box.append(self.detail_card)
+
+    def on_prev_month(self, btn):
+        if self.curr_month == 1:
+            self.curr_month = 12
+            self.curr_year -= 1
+        else:
+            self.curr_month -= 1
+        self.load_month_data(self.curr_year, self.curr_month)
+
+    def on_next_month(self, btn):
+        if self.curr_month == 12:
+            self.curr_month = 1
+            self.curr_year += 1
+        else:
+            self.curr_month += 1
+        self.load_month_data(self.curr_year, self.curr_month)
+
+    def on_today_clicked(self, btn):
+        self.curr_year = self.today.year
+        self.curr_month = self.today.month
+        self.selected_date = self.today
+        self.load_month_data(self.curr_year, self.curr_month)
+
+    def load_month_data(self, year, month):
+        ym_str = f"{year}-{month:02d}"
+        self.lbl_month_greg.set_text(f"{GREGORIAN_MONTHS[month]} {year}")
+        self.title_widget.set_title(f"{GREGORIAN_MONTHS[month]} {year}")
+
+        # Hijri Range
+        dt_start = datetime.date(year, month, 1)
+        # number of days in month
+        if month == 12:
+            dt_end = datetime.date(year + 1, 1, 1) - datetime.timedelta(days=1)
+        else:
+            dt_end = datetime.date(year, month + 1, 1) - datetime.timedelta(days=1)
+
+        adj = self.config.get("KOREKSI_HIJRI", 0) + 2 # calibrate base
+        d1, m1, y1, mn1 = get_hijri_date(dt_start, adj)
+        d2, m2, y2, mn2 = get_hijri_date(dt_end, adj)
+        if mn1 == mn2:
+            self.lbl_month_hijri.set_text(f"{mn1} {y1} H")
+        else:
+            self.lbl_month_hijri.set_text(f"{mn1} - {mn2} {y2} H")
+
+        # Load schedule from local cache or API
+        self.fetch_schedule(year, month)
+        self.render_calendar_grid(year, month)
+        self.update_detail_panel(self.selected_date)
+
+    def fetch_schedule(self, year, month):
+        ym_str = f"{year}-{month:02d}"
+        cache_dir = os.path.join(self.home, ".cache", "sholat", ym_str)
+        month_cache_file = os.path.join(cache_dir, "month.json")
+
+        self.month_schedule = {}
+
+        # 1. Try local cache
+        if os.path.exists(month_cache_file):
+            try:
+                with open(month_cache_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    for item in data.get("data", {}).get("jadwal", []):
+                        if "date" in item:
+                            self.month_schedule[item["date"]] = item
+            except Exception:
+                pass
+
+        # Check if month is fully loaded
+        days_in_month = 31
+        if month in [4, 6, 9, 11]:
+            days_in_month = 30
+        elif month == 2:
+            days_in_month = 29 if (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) else 28
+
+        # If not complete, fetch from API asynchronously or synchronously
+        if len(self.month_schedule) < days_in_month:
+            city_id = self.config.get("CITY_ID", "0606")
+            url = f"https://api.myquran.com/v2/sholat/jadwal/{city_id}/{year}/{month:02d}"
+            try:
+                req = urllib.request.Request(url, headers={'User-Agent': 'SholatNext/1.0'})
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    raw = resp.read().decode('utf-8')
+                    parsed = json.loads(raw)
+                    if parsed.get("status"):
+                        os.makedirs(cache_dir, exist_ok=True)
+                        with open(month_cache_file, "w", encoding="utf-8") as f:
+                            f.write(raw)
+                        for item in parsed.get("data", {}).get("jadwal", []):
+                            if "date" in item:
+                                self.month_schedule[item["date"]] = item
+                                # Also write individual daily cache for sholat-next
+                                daily_path = os.path.join(cache_dir, f"{item['date']}.json")
+                                if not os.path.exists(daily_path):
+                                    with open(daily_path, "w", encoding="utf-8") as df:
+                                        json.dump({
+                                            "subuh": item.get("subuh"),
+                                            "terbit": item.get("terbit"),
+                                            "dzuhur": item.get("dzuhur"),
+                                            "ashar": item.get("ashar"),
+                                            "maghrib": item.get("maghrib"),
+                                            "isya": item.get("isya")
+                                        }, df)
+            except Exception:
+                pass
+
+    def render_calendar_grid(self, year, month):
+        # Clear existing grid
+        while True:
+            child = self.grid_container.get_first_child()
+            if not child:
+                break
+            self.grid_container.remove(child)
+
+        first_day = datetime.date(year, month, 1)
+        # weekday: Monday is 0, Sunday is 6. In our grid Sunday is 0.
+        start_col = (first_day.weekday() + 1) % 7
+
+        if month == 12:
+            last_day = datetime.date(year + 1, 1, 1) - datetime.timedelta(days=1)
+        else:
+            last_day = datetime.date(year, month + 1, 1) - datetime.timedelta(days=1)
+        total_days = last_day.day
+
+        adj = self.config.get("KOREKSI_HIJRI", 0) + 2
+
+        row = 0
+        col = start_col
+
+        for day in range(1, total_days + 1):
+            cur_dt = datetime.date(year, month, day)
+            hd, hm, hy, mn = get_hijri_date(cur_dt, adj)
+
+            btn = Gtk.Button()
+            btn.set_has_frame(False)
+
+            cell_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            cell_box.add_css_class("card")
+            cell_box.set_margin_top(2)
+            cell_box.set_margin_bottom(2)
+            cell_box.set_margin_start(2)
+            cell_box.set_margin_end(2)
+
+            is_today = (cur_dt == self.today)
+            is_selected = (cur_dt == self.selected_date)
+
+            if is_today:
+                cell_box.add_css_class("accent")
+                # Highlight background
+                cell_box.set_css_classes(["card", "suggested-action"])
+            elif is_selected:
+                cell_box.set_css_classes(["card", "view"])
+
+            # Gregorian day
+            lbl_greg = Gtk.Label(label=str(day))
+            lbl_greg.add_css_class("title-3")
+            lbl_greg.set_margin_top(4)
+
+            # Hijri day
+            lbl_hijri = Gtk.Label(label=f"{hd} {mn[:6]}")
+            lbl_hijri.add_css_class("caption")
+            if is_today:
+                lbl_hijri.add_css_class("bold")
+            else:
+                lbl_hijri.add_css_class("dim-label")
+
+            cell_box.append(lbl_greg)
+            cell_box.append(lbl_hijri)
+
+            # Sunnah fasting badges
+            is_senin = (cur_dt.weekday() == 0)
+            is_kamis = (cur_dt.weekday() == 3)
+            is_ayyamul_bidh = (hd in [13, 14, 15])
+
+            if is_ayyamul_bidh:
+                badge = Gtk.Label(label="🌕 Bidh")
+                badge.add_css_class("caption")
+                badge.set_margin_bottom(4)
+                cell_box.append(badge)
+            elif is_senin or is_kamis:
+                badge = Gtk.Label(label="🌿 Puasa")
+                badge.add_css_class("caption")
+                badge.set_margin_bottom(4)
+                cell_box.append(badge)
+            else:
+                lbl_spacer = Gtk.Label(label="")
+                lbl_spacer.set_margin_bottom(4)
+                cell_box.append(lbl_spacer)
+
+            btn.set_child(cell_box)
+            btn.connect("clicked", lambda b, d=cur_dt: self.on_date_selected(d))
+
+            self.grid_container.attach(btn, col, row, 1, 1)
+
+            col += 1
+            if col == 7:
+                col = 0
+                row += 1
+
+    def on_date_selected(self, dt):
+        self.selected_date = dt
+        self.render_calendar_grid(self.curr_year, self.curr_month)
+        self.update_detail_panel(dt)
+
+    def adjust_time(self, time_str, minutes):
+        if not time_str or time_str == "--:--":
+            return "--:--"
+        try:
+            h, m = map(int, time_str.split(":"))
+            total = (h * 60 + m + minutes + 1440) % 1440
+            return f"{total // 60:02d}:{total % 60:02d}"
+        except Exception:
+            return time_str
+
+    def update_detail_panel(self, dt):
+        adj = self.config.get("KOREKSI_HIJRI", 0) + 2
+        hd, hm, hy, mn = get_hijri_date(dt, adj)
+
+        day_name = DAY_NAMES[(dt.weekday() + 1) % 7]
+        m_name = GREGORIAN_MONTHS[dt.month]
+
+        self.lbl_sel_date.set_text(f"{day_name}, {dt.day} {m_name} {dt.year}")
+        self.lbl_sel_hijri.set_text(f"{hd} {mn} {hy} H")
+
+        # Check fasting badge
+        is_senin = (dt.weekday() == 0)
+        is_kamis = (dt.weekday() == 3)
+        is_ayyamul_bidh = (hd in [13, 14, 15])
+
+        if is_ayyamul_bidh:
+            self.lbl_fasting_badge.set_text("🌕 Puasa Sunnah Ayyamul Bidh")
+            self.lbl_fasting_badge.set_visible(True)
+        elif is_senin:
+            self.lbl_fasting_badge.set_text("🌿 Puasa Sunnah Senin")
+            self.lbl_fasting_badge.set_visible(True)
+        elif is_kamis:
+            self.lbl_fasting_badge.set_text("🌿 Puasa Sunnah Kamis")
+            self.lbl_fasting_badge.set_visible(True)
+        else:
+            self.lbl_fasting_badge.set_visible(False)
+
+        # Update prayer times
+        ds = dt.strftime("%Y-%m-%d")
+        sched = self.month_schedule.get(ds, {})
+
+        corrections = {
+            "subuh": self.config.get("KOREKSI_SUBUH", 0),
+            "dzuhur": self.config.get("KOREKSI_DZUHUR", 0),
+            "ashar": self.config.get("KOREKSI_ASHAR", 0),
+            "maghrib": self.config.get("KOREKSI_MAGHRIB", 0),
+            "isya": self.config.get("KOREKSI_ISYA", 0),
+        }
+
+        for p_key, lbl in self.prayer_labels.items():
+            raw = sched.get(p_key, "--:--")
+            corr = corrections.get(p_key, 0)
+            final_time = self.adjust_time(raw, corr)
+            lbl.set_text(final_time)
+
+class SholatCalendarApp(Adw.Application):
+    def __init__(self):
+        super().__init__(
+            application_id="com.github.aazeed.SholatCalendar",
+            flags=Gio.ApplicationFlags.FLAGS_NONE
+        )
+
+    def do_activate(self):
+        win = self.props.active_window
+        if not win:
+            win = SholatCalendarWindow(self)
+        win.present()
+
+if __name__ == "__main__":
+    app = SholatCalendarApp()
+    sys.exit(app.run(sys.argv))

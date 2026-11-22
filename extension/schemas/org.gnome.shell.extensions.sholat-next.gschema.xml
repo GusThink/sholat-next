@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.sholat-next" path="/org/gnome/shell/extensions/sholat-next/">
+    <key name="city-id" type="s">
+      <default>'0606'</default>
+      <summary>City ID (MyQuran)</summary>
+      <description>City identifier used for Indonesian Kemenag prayer times via MyQuran API.</description>
+    </key>
+    <key name="city-name" type="s">
+      <default>'KAB. SAROLANGUN'</default>
+      <summary>City Name</summary>
+      <description>Display name of the selected city.</description>
+    </key>
+    <key name="country" type="s">
+      <default>'ID'</default>
+      <summary>Country Code</summary>
+      <description>Country code preset (ID, SA, US, GB, MY, EG, OTHER).</description>
+    </key>
+    <key name="country-name" type="s">
+      <default>'Indonesia'</default>
+      <summary>Country Name</summary>
+      <description>Country name used for Aladhan international prayer times API.</description>
+    </key>
+    <key name="calc-method" type="i">
+      <default>4</default>
+      <summary>Calculation Method</summary>
+      <description>Aladhan calculation method ID for international locations.</description>
+    </key>
+    <key name="language" type="s">
+      <default>'id'</default>
+      <summary>Interface Language</summary>
+      <description>Display language code: id, en, or ar.</description>
+    </key>
+    <key name="display-mode" type="s">
+      <default>'nusa'</default>
+      <summary>Popover Display Mode</summary>
+      <description>Popup layout style: nusa or classic.</description>
+    </key>
+    <key name="theme-mode" type="s">
+      <default>'dark'</default>
+      <summary>Card Theme Mode</summary>
+      <description>Card visual theme: dark, light, or auto.</description>
+    </key>
+    <key name="panel-date-rotation" type="b">
+      <default>true</default>
+      <summary>Rotate Date on Top Bar</summary>
+      <description>Alternate between prayer countdown and Gregorian/Hijri date every 10 seconds on the top panel.</description>
+    </key>
+    <key name="location-mode" type="s">
+      <default>'city'</default>
+      <summary>Location Input Mode</summary>
+      <description>How location is specified: city or coords.</description>
+    </key>
+    <key name="latitude" type="d">
+      <default>0.0</default>
+      <summary>Latitude</summary>
+      <description>Geographic latitude for coordinate-based prayer times and Qibla calculation.</description>
+    </key>
+    <key name="longitude" type="d">
+      <default>0.0</default>
+      <summary>Longitude</summary>
+      <description>Geographic longitude for coordinate-based prayer times and Qibla calculation.</description>
+    </key>
+    <key name="asr-school" type="i">
+      <default>0</default>
+      <summary>Asr Juristic School</summary>
+      <description>0 = Standard (Shafi'i, Maliki, Hanbali), 1 = Hanafi.</description>
+    </key>
+    <key name="koreksi-hijri" type="i">
+      <default>0</default>
+      <summary>Hijri Date Offset (Days)</summary>
+      <description>Day offset applied to Hijri calendar calculation.</description>
+    </key>
+    <key name="koreksi-subuh" type="i">
+      <default>0</default>
+      <summary>Fajr Time Offset (Minutes)</summary>
+    </key>
+    <key name="koreksi-terbit" type="i">
+      <default>0</default>
+      <summary>Sunrise Time Offset (Minutes)</summary>
+    </key>
+    <key name="koreksi-dhuha" type="i">
+      <default>0</default>
+      <summary>Dhuha Time Offset (Minutes)</summary>
+    </key>
+    <key name="koreksi-dzuhur" type="i">
+      <default>0</default>
+      <summary>Dhuhr Time Offset (Minutes)</summary>
+    </key>
+    <key name="koreksi-ashar" type="i">
+      <default>0</default>
+      <summary>Asr Time Offset (Minutes)</summary>
+    </key>
+    <key name="koreksi-maghrib" type="i">
+      <default>0</default>
+      <summary>Maghrib Time Offset (Minutes)</summary>
+    </key>
+    <key name="koreksi-isya" type="i">
+      <default>0</default>
+      <summary>Isha Time Offset (Minutes)</summary>
+    </key>
+    <key name="notif-enabled" type="b">
+      <default>true</default>
+      <summary>Enable Prayer Notifications</summary>
+      <description>Show desktop notifications 10 minutes before and at prayer time.</description>
+    </key>
+    <key name="chime-enabled" type="b">
+      <default>true</default>
+      <summary>Enable Gentle Chime Sound</summary>
+      <description>Play a soft chime sound when prayer notifications are shown.</description>
+    </key>
+    <key name="migrated-legacy" type="b">
+      <default>false</default>
+      <summary>Legacy Config Migrated</summary>
+      <description>Whether settings from ~/.config/sholat/config have been imported into GSettings.</description>
+    </key>
+  </schema>
+</schemalist>

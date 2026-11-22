@@ -1,0 +1,93 @@
+#!/bin/bash
+
+CFG="$HOME/.config/sholat/config"
+CACHE_BASE="$HOME/.cache/sholat"
+
+[[ -f "$CFG" ]] || {
+    notify-send "Jadwal Sholat" "Konfigurasi belum tersedia."
+    exit 1
+}
+
+source "$CFG"
+
+KOREKSI_HIJRI=${KOREKSI_HIJRI:-0}
+KOREKSI_SUBUH=${KOREKSI_SUBUH:-0}
+KOREKSI_DZUHUR=${KOREKSI_DZUHUR:-0}
+KOREKSI_ASHAR=${KOREKSI_ASHAR:-0}
+KOREKSI_MAGHRIB=${KOREKSI_MAGHRIB:-0}
+KOREKSI_ISYA=${KOREKSI_ISYA:-0}
+
+TODAY=$(date +%Y-%m-%d)
+YEAR_MONTH=$(date +%Y-%m)
+CACHE_FILE="$CACHE_BASE/$YEAR_MONTH/$TODAY.json"
+
+HIJRI_CACHE_DIR="$CACHE_BASE/hijri"
+HIJRI_CACHE="$HIJRI_CACHE_DIR/$TODAY-$KOREKSI_HIJRI.json"
+
+mkdir -p "$HIJRI_CACHE_DIR"
+
+[[ -f "$CACHE_FILE" ]] || {
+    notify-send "Jadwal Sholat" "Jadwal hari ini belum tersedia."
+    exit 1
+}
+
+# ===============================
+# TANGGAL HIJRIAH (DENGAN KOREKSI)
+# ===============================
+if [[ ! -f "$HIJRI_CACHE" ]]; then
+    if [[ "$KOREKSI_HIJRI" -ne 0 ]]; then
+        HIJRI_TARGET_DATE=$(date -d "$TODAY $KOREKSI_HIJRI day" +%Y-%m-%d)
+    else
+        HIJRI_TARGET_DATE="$TODAY"
+    fi
+
+    HIJRI_DATA=$(curl -fsS \
+        --connect-timeout 2 \
+        --max-time 4 \
+        "https://api.myquran.com/v3/cal/hijr/$HIJRI_TARGET_DATE?method=islamic-umalqura" \
+        2>/dev/null)
+
+    if echo "$HIJRI_DATA" | jq -e '.status == true' >/dev/null 2>&1; then
+        echo "$HIJRI_DATA" > "$HIJRI_CACHE"
+    fi
+fi
+
+if [[ -f "$HIJRI_CACHE" ]]; then
+    HIJRI_DATE=$(jq -r '.data.hijr.today' "$HIJRI_CACHE")
+    HIJRI_DATE="${HIJRI_DATE#*, }"
+else
+    HIJRI_DATE="Tanggal Hijriah belum tersedia"
+fi
+
+adjust_time() {
+  local t="$1"
+  local adj="${2:-0}"
+  if [[ -n "$t" && "$t" != "null" && "$adj" -ne 0 ]]; then
+    date -d "$TODAY $t $adj minutes" +%H:%M 2>/dev/null || echo "$t"
+  else
+    echo "$t"
+  fi
+}
+
+SUBUH=$(adjust_time "$(jq -r '.subuh' "$CACHE_FILE")" "$KOREKSI_SUBUH")
+TERBIT=$(jq -r '.terbit' "$CACHE_FILE")
+DZUHUR=$(adjust_time "$(jq -r '.dzuhur' "$CACHE_FILE")" "$KOREKSI_DZUHUR")
+ASHAR=$(adjust_time "$(jq -r '.ashar' "$CACHE_FILE")" "$KOREKSI_ASHAR")
+MAGHRIB=$(adjust_time "$(jq -r '.maghrib' "$CACHE_FILE")" "$KOREKSI_MAGHRIB")
+ISYA=$(adjust_time "$(jq -r '.isya' "$CACHE_FILE")" "$KOREKSI_ISYA")
+
+DATE_TEXT=$(date '+%A, %d %B %Y')
+
+notify-send \
+    --app-name="Jadwal Sholat" \
+    --expire-time=10000 \
+    "$CITY_NAME" \
+"$DATE_TEXT
+$HIJRI_DATE
+
+Subuh        $SUBUH
+Terbit       $TERBIT
+Dzuhur       $DZUHUR
+Ashar        $ASHAR
+Maghrib      $MAGHRIB
+Isya         $ISYA"

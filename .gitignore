@@ -1,0 +1,12 @@
+# Build & compiled artifacts
+*.shell-extension.zip
+extension/schemas/gschemas.compiled
+
+# Personal / legacy local backups
+Backup-Sholat-Next/
+Sholat Next/
+
+# OS & editor files
+*~
+*.swp
+.DS_Store
