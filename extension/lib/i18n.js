@@ -18,6 +18,7 @@ export const I18N = {
     id: {
         code: 'id',
         prayerNames: {
+            imsak: 'Imsak',
             subuh: 'Subuh',
             terbit: 'Terbit',
             dhuha: 'Dhuha',
@@ -100,6 +101,13 @@ export const I18N = {
             monThu: 'Senin & Kamis',
             ayyamulBidh: 'Ayyamul Bidh',
             special: 'Puasa Khusus',
+            events: 'Idul Fitri/Adha',
+            tarawih: 'Tarawih',
+        },
+        events: {
+            idulFitri: 'Idul Fitri',
+            idulAdha: 'Idul Adha',
+            tarawih: 'Tarawih',
         },
         moonPhases: {
             newMoon: 'Hilal / Bulan Baru (New Moon)',
@@ -139,6 +147,7 @@ export const I18N = {
     en: {
         code: 'en',
         prayerNames: {
+            imsak: 'Imsak',
             subuh: 'Fajr',
             terbit: 'Sunrise',
             dhuha: 'Duha',
@@ -228,6 +237,13 @@ export const I18N = {
             monThu: 'Mon & Thu',
             ayyamulBidh: 'Ayyamul Bidh',
             special: 'Special Fast',
+            events: 'Eid al-Fitr/Adha',
+            tarawih: 'Tarawih',
+        },
+        events: {
+            idulFitri: 'Eid al-Fitr',
+            idulAdha: 'Eid al-Adha',
+            tarawih: 'Tarawih',
         },
         moonPhases: {
             newMoon: 'New Moon',
@@ -267,6 +283,7 @@ export const I18N = {
     ar: {
         code: 'ar',
         prayerNames: {
+            imsak: 'الإمساك',
             subuh: 'الفجر',
             terbit: 'الشروق',
             dhuha: 'الضحى',
@@ -356,6 +373,13 @@ export const I18N = {
             monThu: 'الإثنين والخميس',
             ayyamulBidh: 'الأيام البيض',
             special: 'صيام خاص',
+            events: 'الفطر/الأضحى',
+            tarawih: 'التراويح',
+        },
+        events: {
+            idulFitri: 'عيد الفطر',
+            idulAdha: 'عيد الأضحى',
+            tarawih: 'التراويح',
         },
         moonPhases: {
             newMoon: 'محاق',

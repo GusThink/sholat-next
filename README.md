@@ -21,8 +21,9 @@ Ekstensi GNOME Shell modern dan ringkas untuk menampilkan jadwal sholat, hitung 
 3. **Kompas Arah Kiblat:**
    * Mini kompas interaktif di header kartu utama yang terhubung ke kartu **Kompas Arah Kiblat** lengkap dengan dial 360°, arah azimut, jarak ke Ka'bah, dan koordinat lokasi.
 4. **Kalender Hijriah & Masehi 2-Kolom:**
-   * Detail jadwal sholat harian untuk tanggal yang dipilih di kalender.
-   * Penanda warna untuk Puasa Senin-Kamis, Ayyamul Bidh, dan Puasa Khusus (Ramadhan, Asyura, Arafah, dll).
+   * Detail jadwal sholat harian (termasuk **Imsak**) untuk tanggal yang dipilih di kalender.
+   * Penanda warna untuk Puasa Senin-Kamis, Ayyamul Bidh, Puasa Khusus (Ramadhan, Asyura, Arafah, dll), serta hari penting **Idul Fitri**, **Idul Adha**, dan **Tarawih**.
+   * Ekspor jadwal bulanan dan hari penting ke **`.ics`** dari Pengaturan, lalu buka langsung di **GNOME Calendar** untuk diimpor.
 5. **Pengingat & Audio Chime Lembut:**
    * Notifikasi desktop sebelum (dapat diatur 5–30 menit atau nonaktif) dan tepat saat waktu sholat masuk, disertai suara pengingat yang bisa diganti dengan berkas adhan kustom.
    * Notifikasi dan suara otomatis ditahan saat GNOME dalam mode Jangan Ganggu, serta bisa ditunda sementara dari menu cepat.
@@ -104,6 +105,12 @@ Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyi
 - **Fallback jadwal**: bila MyQuran gagal, kota Indonesia otomatis memakai Aladhan dengan metode Kemenag (20), memakai koordinat cache atau nama kota.
 - **Indikator offline**: saat memakai data tersimpan karena jaringan gagal, popover menampilkan *Mode offline — memakai data tersimpan* beserta tombol **Coba Lagi**.
 - **Cuaca cache**: data cuaca berumur 6–24 jam tetap ditampilkan dengan label *tersimpan* selama penyegaran gagal.
+
+### Kalender lanjutan
+
+- **Imsak** tampil di detail tanggal kalender dan ringkasan harian; nilai diambil dari cache jadwal dengan fallback `subuh - 10 menit`.
+- **Hari penting**: Idul Fitri, Idul Adha, dan Tarawih (sepanjang Ramadhan) ditandai titik warna terpisah di grid, badge pada detail tanggal, serta legenda.
+- **Ekspor `.ics`**: buka *Pengaturan → Kalender & Ekspor*, pilih bulan dan tahun, lalu **Ekspor…** untuk menyimpan berkas, atau **Buka** untuk mengimpor langsung lewat aplikasi kalender default (GNOME Calendar). Berkas sementara disimpan di `~/.local/share/sholat-next/exports/`.
 
 Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`

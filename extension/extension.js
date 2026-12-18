@@ -23,9 +23,10 @@ import {
     pickBmkgForecastSlots,
     formatWeatherSubline,
 } from './lib/weather.js';
-import {getHijriForDate, getFastingInfo, getHijriMonthRangeString} from './lib/hijri.js';
+import {getHijriForDate, getFastingInfo, getHijriMonthRangeString, getIslamicEvent} from './lib/hijri.js';
 import {shiftCalendarDate, dateKey} from './lib/keynav.js';
 import {accentRgb} from './lib/accent.js';
+import {scheduleCacheSource} from './lib/schedule.js';
 import {
     MAX_SAVED_LOCATIONS,
     normalizeLocations,
@@ -1114,14 +1115,7 @@ class SholatNextButton extends PanelMenu.Button {
     }
 
     _getScheduleCacheBase(config) {
-        const coords = config.LOCATION_MODE === 'coords';
-        const country = config.COUNTRY || 'ID';
-        const school = config.ASR_SCHOOL || 0;
-        const source = coords
-            ? ['coords', config.LATITUDE || 0, config.LONGITUDE || 0, config.CALC_METHOD || 20, school]
-            : country === 'ID'
-                ? ['myquran', Number(config.CITY_ID || '0606')]
-                : ['city', country, config.CITY_NAME || 'Makkah', config.COUNTRY_NAME || 'Saudi Arabia', config.CALC_METHOD || 4, school];
+        const source = scheduleCacheSource(config);
         const key = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, JSON.stringify(source), -1);
         return GLib.build_filenamev([this._getCacheBase(), 'schedules', key]);
     }
@@ -1171,6 +1165,31 @@ class SholatNextButton extends PanelMenu.Button {
 
         if (!rawDhuha) return '--:--';
         return this._adjustTime(rawDhuha, config.KOREKSI_DHUHA || 0);
+    }
+
+    _getImsakTime(sched, config, dateStr = null) {
+        if (!sched) return '--:--';
+        let rawImsak = sched.imsak || null;
+
+        // Cache harian lama belum punya imsak: coba month.json lalu subuh - 10 menit.
+        if (!rawImsak && dateStr) {
+            const ym = dateStr.substring(0, 7);
+            const monthPath = GLib.build_filenamev([this._getScheduleCacheBase(config), ym, 'month.json']);
+            if (GLib.file_test(monthPath, GLib.FileTest.EXISTS)) {
+                const [ok, bytes] = GLib.file_get_contents(monthPath);
+                if (ok) {
+                    try {
+                        const data = JSON.parse(new TextDecoder().decode(bytes));
+                        const found = (data?.data?.jadwal || []).find(item => item.date === dateStr);
+                        if (found && found.imsak) rawImsak = found.imsak;
+                    } catch (e) {}
+                }
+            }
+        }
+        if (!rawImsak && sched.subuh && sched.subuh !== '--:--') {
+            rawImsak = this._adjustTime(sched.subuh, -10);
+        }
+        return rawImsak || '--:--';
     }
 
     _buildPrayerList(config, schedule, loc, targetDate = null) {
@@ -4674,6 +4693,7 @@ class SholatNextButton extends PanelMenu.Button {
                         if (item.date) {
                             const dayFile = GLib.build_filenamev([cacheDir, `${item.date}.json`]);
                             const dailyData = JSON.stringify({
+                                imsak: item.imsak || this._adjustTime(item.subuh, -10),
                                 subuh: item.subuh,
                                 terbit: item.terbit,
                                 dhuha: item.dhuha || this._adjustTime(item.terbit, 20),
@@ -4703,8 +4723,11 @@ class SholatNextButton extends PanelMenu.Button {
                             const ymd = `${parts[2]}-${parts[1]}-${parts[0]}`;
                             const dayFile = GLib.build_filenamev([cacheDir, `${ymd}.json`]);
                             const terbitStr = cleanTime(item.timings.Sunrise);
+                            const fajrStr = cleanTime(item.timings.Fajr);
+                            const imsakStr = cleanTime(item.timings.Imsak);
                             const dailyData = JSON.stringify({
-                                subuh: cleanTime(item.timings.Fajr),
+                                imsak: imsakStr !== '--:--' ? imsakStr : this._adjustTime(fajrStr, -10),
+                                subuh: fajrStr,
                                 terbit: terbitStr,
                                 dhuha: this._adjustTime(terbitStr, 20),
                                 dzuhur: cleanTime(item.timings.Dhuhr),
@@ -4947,6 +4970,7 @@ class SholatNextButton extends PanelMenu.Button {
             style: `color: transparent; margin-top: 3px; margin-bottom: 5px; text-align: ${isRtl ? 'right' : 'left'};`,
             visible: true,
         });
+        this._calDetailBadge.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         leftPane.add_child(this._calDetailBadge);
 
         // Vertical Prayer Box
@@ -4958,6 +4982,7 @@ class SholatNextButton extends PanelMenu.Button {
         this._calPrayerLabels = {};
         this._calPrayerNameLabels = {};
         const pNames = [
+            { id: 'imsak', name: loc.prayerNames.imsak },
             { id: 'subuh', name: loc.prayerNames.subuh },
             { id: 'terbit', name: loc.prayerNames.terbit },
             { id: 'dhuha', name: loc.prayerNames.dhuha },
@@ -5016,8 +5041,12 @@ class SholatNextButton extends PanelMenu.Button {
         legRow1.add_child(new St.Label({ text: `🟡 ${loc.fastingLegend.ayyamulBidh}`, style: `color: ${legendColor}; font-size: 0.68em;` }));
         const legRow2 = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, style: 'margin-top: 2px;' });
         legRow2.add_child(new St.Label({ text: `🔵 ${loc.fastingLegend.special}`, style: `color: ${legendColor}; font-size: 0.68em;` }));
+        const legRow3 = new St.BoxLayout({ orientation: Clutter.Orientation.HORIZONTAL, style: 'margin-top: 2px;' });
+        legRow3.add_child(new St.Label({ text: `🟣 ${loc.fastingLegend.events}`, style: `color: ${legendColor}; font-size: 0.68em; margin-right: 8px;` }));
+        legRow3.add_child(new St.Label({ text: `🔷 ${loc.fastingLegend.tarawih}`, style: `color: ${legendColor}; font-size: 0.68em;` }));
         legendBox.add_child(legRow1);
         legendBox.add_child(legRow2);
+        legendBox.add_child(legRow3);
         leftPane.add_child(legendBox);
 
         // Vertical Divider between Detail and Calendar Panes
@@ -5296,22 +5325,37 @@ class SholatNextButton extends PanelMenu.Button {
 
                 cellBox.add_child(btn);
 
-                // Fasting indicator dot placed cleanly underneath the circle button
+                // Penanda puasa & hari penting Islam di bawah tombol tanggal.
                 const hInfo = this._getHijriForDate(cell.date, config.KOREKSI_HIJRI);
-                const fasting = this._getFastingInfo(cell.date, hInfo.day, hInfo.month, loc, isLight);
+                const event = getIslamicEvent(hInfo.day, hInfo.month, loc, isLight);
+                let fasting = this._getFastingInfo(cell.date, hInfo.day, hInfo.month, loc, isLight);
+                // Hari raya menggantikan penanda "haram puasa" agar tidak dobel.
+                if (event && fasting && fasting.type === 'haram') fasting = null;
+                const markers = [event, fasting].filter(Boolean);
+                if (markers.length) {
+                    a11yDate += `, ${markers.map(m => m.label).join(', ')}`;
+                    this._setA11yName(btn, a11yDate);
+                }
 
-                if (fasting) {
-                    const dot = new St.Widget({
-                        style_class: 'calendar-fasting-dot',
-                        style: `background-color: ${fasting.color};`,
+                if (markers.length) {
+                    const dotsBox = new St.BoxLayout({
+                        orientation: Clutter.Orientation.HORIZONTAL,
+                        style_class: 'calendar-marker-dots',
                         x_align: Clutter.ActorAlign.CENTER,
-                        reactive: true,
                     });
-                    dot.connect('button-press-event', () => {
-                        onDateClicked();
-                        return Clutter.EVENT_STOP;
-                    });
-                    cellBox.add_child(dot);
+                    for (const marker of markers) {
+                        const dot = new St.Widget({
+                            style_class: 'calendar-fasting-dot',
+                            style: `background-color: ${marker.color}; margin-top: 0;`,
+                            reactive: true,
+                        });
+                        dot.connect('button-press-event', () => {
+                            onDateClicked();
+                            return Clutter.EVENT_STOP;
+                        });
+                        dotsBox.add_child(dot);
+                    }
+                    cellBox.add_child(dotsBox);
                 } else {
                     const spacer = new St.Widget({
                         style: 'width: 3px; height: 3px; margin-top: 1px;',
@@ -5383,6 +5427,7 @@ class SholatNextButton extends PanelMenu.Button {
         const hInfo = this._getHijriForDate(date, config.KOREKSI_HIJRI);
         const hMonthName = loc.hijriMonths[hInfo.month] || '';
         const hijriStr = `${hInfo.day} ${hMonthName} ${hInfo.year}${loc.hijriSuffix || ' H'}`;
+        const event = getIslamicEvent(hInfo.day, hInfo.month, loc, isLight);
         const fasting = this._getFastingInfo(date, hInfo.day, hInfo.month, loc, isLight);
 
         this._calDetailDateLabel.set_text(`${dayName}, ${date.getDate()} ${mStr} ${date.getFullYear()}`);
@@ -5390,9 +5435,20 @@ class SholatNextButton extends PanelMenu.Button {
             this._calDetailHijriLabel.set_text(hijriStr);
         }
 
-        if (fasting) {
-            this._calDetailBadge.set_text(fasting.label);
-            this._calDetailBadge.style = `color: ${fasting.color}; margin-top: 3px; margin-bottom: 5px; text-align: ${isRtl ? 'right' : 'left'};`;
+        let badge = null;
+        if (event && fasting && fasting.type === 'haram') {
+            badge = { label: event.label, color: event.color, combined: false };
+        } else if (event && fasting) {
+            badge = { label: `${event.label} · ${fasting.label}`, color: event.color, combined: true };
+        } else if (event) {
+            badge = { label: event.label, color: event.color, combined: false };
+        } else if (fasting) {
+            badge = { label: fasting.label, color: fasting.color, combined: false };
+        }
+
+        if (badge) {
+            this._calDetailBadge.set_text(badge.label);
+            this._calDetailBadge.style = `color: ${badge.color};${badge.combined ? ' font-size: 0.66em;' : ''} margin-top: 3px; margin-bottom: 5px; text-align: ${isRtl ? 'right' : 'left'};`;
         } else {
             this._calDetailBadge.set_text('\u00A0');
             this._calDetailBadge.style = `color: transparent; margin-top: 3px; margin-bottom: 5px; text-align: ${isRtl ? 'right' : 'left'};`;
@@ -5427,6 +5483,9 @@ class SholatNextButton extends PanelMenu.Button {
         if (this._calPrayerLabels && this._calPrayerLabels.dhuha) {
             this._calPrayerLabels.dhuha.set_text(this._getDhuhaTime(sched, config, ymd));
         }
+        if (this._calPrayerLabels && this._calPrayerLabels.imsak) {
+            this._calPrayerLabels.imsak.set_text(this._getImsakTime(sched, config, ymd));
+        }
     }
 
     _refreshCalendarCard() {
@@ -5445,7 +5504,9 @@ class SholatNextButton extends PanelMenu.Button {
         const base = this._buildPrayerList(config, schedule, loc, now);
         const dhuhaTime = this._getDhuhaTime(schedule, config, now.format('%Y-%m-%d'));
         const dhuhaEntry = { id: 'dhuha', name: loc.prayerNames.dhuha, time: dhuhaTime };
-        return [base[0], base[1], dhuhaEntry, base[2], base[3], base[4], base[5]];
+        const imsakTime = this._getImsakTime(schedule, config, now.format('%Y-%m-%d'));
+        const imsakEntry = { id: 'imsak', name: loc.prayerNames.imsak, time: imsakTime };
+        return [imsakEntry, base[0], base[1], dhuhaEntry, base[2], base[3], base[4], base[5]];
     }
 
     _showTodaySummaryNotification(config, schedule, hijri, now) {

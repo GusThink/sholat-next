@@ -36,8 +36,8 @@ const soundPlayer = {
 };
 const soupResponses = [];
 const soupRequests = [];
-const {SholatNextButton: Button, Backoff} = vm.runInNewContext(
-    `${source}\n({SholatNextButton, Backoff});`,
+const {SholatNextButton: Button, Backoff, I18N} = vm.runInNewContext(
+    `${source}\n({SholatNextButton, Backoff, I18N});`,
     {
         PanelMenu: { Button: class { _onDestroy() {} } },
         GObject: { registerClass() {} },
@@ -1058,6 +1058,39 @@ assert.equal(notifications.length, 1);
     assert.equal(tb._getWeatherInfo(cfg, {}, now), null, 'cache lebih dari 24 jam dibuang');
     assert.ok(fetchCalls >= 2);
     files.delete(path);
+}
+
+// Imsak: pakai data harian, lalu month.json, lalu fallback subuh - 10 menit.
+{
+    const tb = Object.create(Button.prototype);
+    tb._getCacheBase = () => '/cache';
+    const cfg = {
+        LOCATION_MODE: 'city', CITY_ID: '1301', CITY_NAME: 'Jakarta',
+        COUNTRY: 'ID', COUNTRY_NAME: 'Indonesia',
+    };
+    assert.equal(tb._getImsakTime({ imsak: '03:50', subuh: '04:05' }, cfg), '03:50');
+    assert.equal(tb._getImsakTime({ subuh: '04:05' }, cfg), '03:55');
+    assert.equal(tb._getImsakTime(null, cfg), '--:--');
+
+    const ym = '2026-12';
+    const monthPath = `${tb._getScheduleCacheBase(cfg)}/${ym}/month.json`;
+    files.set(monthPath, JSON.stringify({
+        status: true,
+        data: { id: 1301, jadwal: [{ date: '2026-12-31', imsak: '03:45', subuh: '04:05' }] },
+    }));
+    assert.equal(tb._getImsakTime({ subuh: '04:05' }, cfg, '2026-12-31'), '03:45');
+    files.delete(monthPath);
+
+    const list = tb._buildFullDayList(
+        { KOREKSI_SUBUH: 0, KOREKSI_TERBIT: 0, KOREKSI_DZUHUR: 0, KOREKSI_ASHAR: 0, KOREKSI_MAGHRIB: 0, KOREKSI_ISYA: 0, KOREKSI_DHUHA: 0 },
+        december,
+        I18N.id,
+        clock('2026-12-31T10:00:00')
+    );
+    assert.equal(list[0].id, 'imsak');
+    assert.equal(list[0].name, 'Imsak');
+    assert.equal(list.length, 8);
+    assert.equal(list[1].id, 'subuh');
 }
 
 // Cache config di memori: panggilan berulang tidak membaca GSettings; invalidasi membaca ulang.

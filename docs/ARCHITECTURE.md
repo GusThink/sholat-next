@@ -14,9 +14,11 @@ extension/
 ├── lib/
 │   ├── i18n.js         # I18N, nama bulan Hijriah/Masehi, nama hari, getLocale()
 │   ├── time.js         # formatCountdownClock(), toMinutes(), adjustTime()
+│   ├── schedule.js     # Sumber cache jadwal, parser MyQuran/Aladhan, koreksi waktu
+│   ├── ics.js          # Pembuat iCalendar (.ics) jadwal sholat & hari penting
 │   ├── qibla.js        # calculateQibla(), calculateDistanceKm(), validasi koordinat
 │   ├── weather.js      # Pemetaan BMKG/Open-Meteo, pencocokan wilayah, ringkasan
-│   ├── hijri.js        # Konversi Hijriah, penanda puasa, rentang bulan
+│   ├── hijri.js        # Konversi Hijriah, penanda puasa, hari penting Islam
 │   ├── keynav.js       # Perpindahan tanggal kalender (termasuk RTL)
 │   ├── accent.js       # Palet aksen GNOME -> RGB/hex untuk ring dan pill
 │   ├── locations.js    # Lokasi tersimpan, dedupe, patch config, zona waktu
@@ -99,6 +101,19 @@ pemanggilan internal dan tes lama tidak berubah.
     baris "Mode offline" + tombol **Coba Lagi** di popover, dan membersihkan status
     saat ada permintaan yang sukses. Cuaca cache berumur 6–24 jam tetap ditampilkan
     dengan penanda "tersimpan" selama fetch gagal.
+17. **Penanda kalender**: `_getImsakTime` memakai `imsak` dari cache harian, lalu
+    `month.json`, lalu fallback `subuh - 10 menit`. Imsak tampil di panel detail
+    kalender dan daftar lengkap mode klasik. `getIslamicEvent` di `lib/hijri.js`
+    menandai Idul Fitri (1 Syawal), Idul Adha (10 Dzulhijjah), dan Tarawih (bulan
+    Ramadhan); grid kalender menggambar satu titik per penanda (puasa dan/atau
+    peristiwa) dan label aksesibel ikut menyebut keduanya.
+18. **Ekspor .ics**: `lib/schedule.js` menyeragamkan parser MyQuran/Aladhan dan
+    `lib/ics.js` membangun VEVENT sholat (Subuh berisi keterangan Imsak, Jumat
+    memakai label Jumat) serta all-day event Idul Fitri/Adha/Tarawih dengan
+    folding 75 oktet. Halaman preferensi menyediakan pilihan bulan/tahun,
+    ekspor via `Gtk.FileDialog`, dan tombol buka di aplikasi kalender default
+    (`text/calendar`, GNOME Calendar) dari berkas di
+    `~/.local/share/sholat-next/exports/`.
 
 ## Siklus hidup
 

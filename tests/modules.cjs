@@ -282,6 +282,146 @@ function load(files, exports) {
     assert.equal(small.isBlocked('c', 1001), true);
 }
 
+// ---------- lib/schedule.js ----------
+{
+    const {
+        scheduleCacheSource, cleanScheduleTime, parseMyQuranMonth, parseAladhanMonth,
+        parseMonthResponse, applyTimeCorrections, ensureImsak,
+    } = load(['time.js', 'schedule.js'], [
+        'scheduleCacheSource', 'cleanScheduleTime', 'parseMyQuranMonth', 'parseAladhanMonth',
+        'parseMonthResponse', 'applyTimeCorrections', 'ensureImsak',
+    ]);
+
+    assert.equal(JSON.stringify(scheduleCacheSource({
+        LOCATION_MODE: 'city', COUNTRY: 'ID', CITY_ID: '1301',
+    })), JSON.stringify(['myquran', 1301]));
+    assert.equal(scheduleCacheSource({
+        LOCATION_MODE: 'coords', LATITUDE: -2.3, LONGITUDE: 102.7, CALC_METHOD: 20,
+    })[0], 'coords');
+    assert.equal(scheduleCacheSource({
+        LOCATION_MODE: 'city', COUNTRY: 'SA', CITY_NAME: 'Makkah',
+        COUNTRY_NAME: 'Saudi Arabia', CALC_METHOD: 4,
+    })[0], 'city');
+
+    assert.equal(cleanScheduleTime('03:56 (WIB)'), '03:56');
+    assert.equal(cleanScheduleTime('4:06'), '04:06');
+    assert.equal(cleanScheduleTime('nope'), '--:--');
+
+    const my = parseMyQuranMonth({
+        status: true,
+        data: {
+            id: 1301,
+            jadwal: [{
+                date: '2026-12-01', imsak: '03:56', subuh: '04:06', terbit: '05:25',
+                dhuha: '05:54', dzuhur: '11:45', ashar: '15:10',
+                maghrib: '17:58', isya: '19:13',
+            }],
+        },
+    });
+    assert.equal(my.length, 1);
+    assert.equal(my[0].imsak, '03:56');
+    assert.equal(my[0].maghrib, '17:58');
+
+    const myNoImsak = parseMyQuranMonth({
+        status: true,
+        data: { jadwal: [{ date: '2026-12-02', subuh: '04:06', terbit: '05:25' }] },
+    });
+    assert.equal(myNoImsak[0].imsak, '03:56', 'imsak fallback = subuh - 10 menit');
+    assert.equal(myNoImsak[0].dhuha, '05:45');
+
+    const al = parseAladhanMonth({
+        code: 200,
+        data: [{
+            timings: {
+                Fajr: '04:35 (WIB)', Sunrise: '05:54 (WIB)', Dhuhr: '12:08 (WIB)',
+                Asr: '15:34 (WIB)', Maghrib: '18:16 (WIB)', Isha: '19:30 (WIB)',
+                Imsak: '04:25 (WIB)',
+            },
+            date: { gregorian: { date: '31-12-2026' } },
+        }],
+    });
+    assert.equal(al.length, 1);
+    assert.equal(al[0].date, '2026-12-31');
+    assert.equal(al[0].subuh, '04:35');
+    assert.equal(al[0].imsak, '04:25');
+    assert.equal(al[0].dhuha, '06:14');
+    assert.equal(al[0].isya, '19:30');
+    assert.equal(parseMonthResponse({ code: 400 }).length, 0);
+
+    const adjusted = applyTimeCorrections(
+        { subuh: '04:35', isya: '19:30', terbit: '05:54' },
+        { subuh: 2, isya: -5 }
+    );
+    assert.equal(adjusted.subuh, '04:37');
+    assert.equal(adjusted.isya, '19:25');
+    assert.equal(adjusted.terbit, '05:54');
+    assert.equal(ensureImsak({ subuh: '04:35' }).imsak, '04:25');
+    assert.equal(ensureImsak({ subuh: '04:35', imsak: '04:20' }).imsak, '04:20');
+}
+
+// ---------- lib/ics.js ----------
+{
+    const {
+        escapeIcsText, foldIcsLine, compactDate, nextDateYmd, formatIcsUtc, buildMonthIcs,
+    } = load('ics.js', [
+        'escapeIcsText', 'foldIcsLine', 'compactDate', 'nextDateYmd', 'formatIcsUtc', 'buildMonthIcs',
+    ]);
+
+    assert.equal(escapeIcsText('a,b;c\\d\ne'), 'a\\,b\\;c\\\\d\\ne');
+    assert.equal(foldIcsLine('short'), 'short');
+
+    const folded = foldIcsLine(`SUMMARY:${'x'.repeat(100)}`);
+    assert.ok(folded.includes('\r\n '));
+    for (const line of folded.split('\r\n')) {
+        assert.ok(Buffer.byteLength(line, 'utf8') <= 75, 'baris harus <= 75 oktet');
+    }
+    const foldedUtf8 = foldIcsLine(`SUMMARY:${'é'.repeat(60)}`);
+    for (const line of foldedUtf8.split('\r\n')) {
+        assert.ok(Buffer.byteLength(line, 'utf8') <= 75, 'folding aman UTF-8');
+    }
+
+    assert.equal(compactDate('2026-12-31'), '20261231');
+    assert.equal(nextDateYmd('2026-12-31'), '2027-01-01');
+    assert.equal(nextDateYmd('2026-02-28'), '2026-03-01');
+    assert.equal(formatIcsUtc(new Date(Date.UTC(2026, 11, 31, 23, 58, 5))), '20261231T235805Z');
+
+    const ics = buildMonthIcs({
+        cityName: 'Jakarta',
+        calendarName: 'Sholat Next — Jakarta',
+        timezone: 'Asia/Jakarta',
+        now: new Date(Date.UTC(2026, 11, 31, 0, 0, 0)),
+        days: [{
+            date: '2026-12-31', imsak: '04:25', subuh: '04:35', dzuhur: '12:08',
+            ashar: '15:34', maghrib: '18:16', isya: '19:30',
+            dzuhurLabel: 'Jumat',
+            events: [{ type: 'tarawih', label: 'Tarawih' }],
+        }],
+        labels: {
+            subuh: 'Subuh', dzuhur: 'Dzuhur', ashar: 'Ashar',
+            maghrib: 'Maghrib', isya: 'Isya', imsak: 'Imsak',
+        },
+    });
+    assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n'));
+    assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
+    assert.ok(ics.includes('X-WR-TIMEZONE:Asia/Jakarta'));
+    assert.ok(ics.includes('UID:2026-12-31-subuh@sholat-next'));
+    assert.ok(ics.includes('DTSTART:20261231T043500'));
+    assert.ok(ics.includes('SUMMARY:Subuh'));
+    assert.ok(ics.includes('SUMMARY:Jumat'), 'Jumat memakai label Jumat');
+    assert.ok(ics.includes('DESCRIPTION:Imsak: 04:25'));
+    assert.ok(ics.includes('LOCATION:Jakarta'));
+    assert.ok(ics.includes('UID:2026-12-31-event-tarawih@sholat-next'));
+    assert.ok(ics.includes('DTSTART;VALUE=DATE:20261231'));
+    assert.ok(ics.includes('DTEND;VALUE=DATE:20270101'));
+    assert.ok(ics.includes('SUMMARY:Tarawih'));
+    for (const line of ics.split('\r\n')) {
+        assert.ok(Buffer.byteLength(line, 'utf8') <= 75, `baris ICS terlalu panjang: ${line}`);
+    }
+
+    const empty = buildMonthIcs({ days: [] });
+    assert.ok(empty.includes('BEGIN:VCALENDAR') && !empty.includes('BEGIN:VEVENT'));
+}
+
 // ---------- lib/hijri.js + lib/i18n.js ----------
 {
     const { getLocale, I18N, DAY_NAMES } = load('i18n.js', ['I18N', 'DAY_NAMES', 'getLocale']);
@@ -307,6 +447,12 @@ function load(files, exports) {
         assert.ok(locale.offlineNotice.length > 0);
         assert.ok(locale.retryNow.length > 0);
         assert.ok(locale.weatherStale.length > 0);
+        assert.ok(locale.prayerNames.imsak.length > 0);
+        assert.ok(locale.events.idulFitri.length > 0);
+        assert.ok(locale.events.idulAdha.length > 0);
+        assert.ok(locale.events.tarawih.length > 0);
+        assert.ok(locale.fastingLegend.events.length > 0);
+        assert.ok(locale.fastingLegend.tarawih.length > 0);
         assert.ok(locale.savedLocations.length > 0);
         assert.ok(locale.saveCurrentLocation.length > 0);
         assert.ok(locale.locationSwitchedBody('Rumah').includes('Rumah'));
@@ -316,8 +462,10 @@ function load(files, exports) {
         assert.ok(locale.snoozeBody(30).includes('30'));
     }
 
-    const { getHijriForDate, getFastingInfo, getHijriMonthRangeString } =
-        load(['i18n.js', 'hijri.js'], ['getHijriForDate', 'getFastingInfo', 'getHijriMonthRangeString']);
+    const { getHijriForDate, getFastingInfo, getHijriMonthRangeString, getIslamicEvent } =
+        load(['i18n.js', 'hijri.js'], [
+            'getHijriForDate', 'getFastingInfo', 'getHijriMonthRangeString', 'getIslamicEvent',
+        ]);
 
     const h = getHijriForDate(new Date(2026, 11, 18));
     assert.equal(h.day, 9);
@@ -335,6 +483,16 @@ function load(files, exports) {
     assert.equal(getFastingInfo(new Date(2026, 11, 18), 9, 1, null, false).type, 'asyura');
     assert.equal(getFastingInfo(new Date(2026, 11, 18), 9, 12, null, false).type, 'arafah');
 
+    // Penanda hari penting Islam.
+    assert.equal(getIslamicEvent(1, 10, I18N.id, false).type, 'idul_fitri');
+    assert.equal(getIslamicEvent(1, 10, I18N.id, false).label, I18N.id.events.idulFitri);
+    assert.equal(getIslamicEvent(10, 12, I18N.id, false).type, 'idul_adha');
+    assert.equal(getIslamicEvent(10, 12, I18N.en, true).label, I18N.en.events.idulAdha);
+    assert.equal(getIslamicEvent(15, 9, I18N.id, false).type, 'tarawih');
+    assert.equal(getIslamicEvent(15, 9, I18N.ar, false).label, I18N.ar.events.tarawih);
+    assert.equal(getIslamicEvent(2, 10, I18N.id, false), null);
+    assert.equal(getIslamicEvent(11, 12, I18N.id, false), null);
+
     assert.equal(getHijriMonthRangeString(2026, 12), 'Jumadil Akhir - Rajab 1448 H');
     const customLoc = {
         hijriMonths: ['', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12'],
@@ -343,4 +501,4 @@ function load(files, exports) {
     assert.equal(getHijriMonthRangeString(2026, 12, 0, customLoc), 'M6 - M7 1448 AH');
 }
 
-console.log('OK: modul lib waktu, kiblat, cuaca, i18n, Hijriah, aksen, lokasi, dan jaringan.');
+console.log('OK: modul lib waktu, kiblat, cuaca, i18n, Hijriah, aksen, lokasi, jaringan, dan kalender.');

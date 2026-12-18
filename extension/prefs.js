@@ -14,6 +14,15 @@ import {
     locationToConfigPatch,
     currentTimezone,
 } from './lib/locations.js';
+import {getLocale} from './lib/i18n.js';
+import {getHijriForDate, getIslamicEvent} from './lib/hijri.js';
+import {
+    scheduleCacheSource,
+    parseMonthResponse,
+    applyTimeCorrections,
+    ensureImsak,
+} from './lib/schedule.js';
+import {buildMonthIcs} from './lib/ics.js';
 
 export default class SholatNextPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -1296,5 +1305,282 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         adhanSuffix.append(clearAdhanBtn);
         adhanRow.add_suffix(adhanSuffix);
         notifGroup.add(adhanRow);
+
+        // ==========================================
+        // 8. GRUP KALENDER & EKSPOR (.ICS)
+        // ==========================================
+        const exportGroup = new Adw.PreferencesGroup({
+            title: 'Kalender & Ekspor (.ics)',
+            description: 'Ekspor jadwal sholat dan hari penting Islam (Idul Fitri, Idul Adha, Tarawih) ke berkas .ics, lalu impor ke GNOME Calendar.',
+        });
+        page.add(exportGroup);
+
+        const exportNow = new Date();
+        const exportLocale = () => getLocale({ LANGUAGE: settings.get_string('language') });
+        const exportMonthRow = new Adw.ComboRow({
+            title: 'Bulan',
+            model: new Gtk.StringList({
+                strings: exportLocale().gregorianMonths.slice(1),
+            }),
+            selected: exportNow.getMonth(),
+        });
+        exportGroup.add(exportMonthRow);
+
+        const exportYearRow = new Adw.SpinRow({
+            title: 'Tahun',
+            adjustment: new Gtk.Adjustment({
+                lower: exportNow.getFullYear() - 1,
+                upper: exportNow.getFullYear() + 5,
+                step_increment: 1,
+                page_increment: 1,
+                value: exportNow.getFullYear(),
+            }),
+        });
+        exportGroup.add(exportYearRow);
+
+        const exportStatusRow = new Adw.ActionRow({
+            title: 'Status Ekspor',
+            subtitle: 'Pilih bulan dan tahun, lalu ekspor.',
+        });
+        exportGroup.add(exportStatusRow);
+
+        const exportRow = new Adw.ActionRow({
+            title: 'Ekspor ke Berkas .ics',
+            subtitle: 'Pilih lokasi penyimpanan berkas kalender.',
+        });
+        const exportBtn = new Gtk.Button({
+            label: 'Ekspor…',
+            valign: Gtk.Align.CENTER,
+        });
+        exportRow.add_suffix(exportBtn);
+        exportGroup.add(exportRow);
+
+        const calendarRow = new Adw.ActionRow({
+            title: 'Buka di GNOME Calendar',
+            subtitle: 'Simpan berkas sementara lalu buka aplikasi kalender untuk mengimpor.',
+        });
+        const calendarBtn = new Gtk.Button({
+            label: 'Buka',
+            valign: Gtk.Align.CENTER,
+        });
+        calendarRow.add_suffix(calendarBtn);
+        exportGroup.add(calendarRow);
+
+        const readExportConfig = () => ({
+            LOCATION_MODE: settings.get_string('location-mode'),
+            LATITUDE: settings.get_double('latitude'),
+            LONGITUDE: settings.get_double('longitude'),
+            CITY_ID: settings.get_string('city-id'),
+            CITY_NAME: settings.get_string('city-name'),
+            COUNTRY: settings.get_string('country'),
+            COUNTRY_NAME: settings.get_string('country-name'),
+            CALC_METHOD: settings.get_int('calc-method'),
+            ASR_SCHOOL: settings.get_int('asr-school'),
+            LANGUAGE: settings.get_string('language'),
+        });
+
+        const scheduleCacheBaseFor = (cfg) => {
+            const key = GLib.compute_checksum_for_string(
+                GLib.ChecksumType.SHA256,
+                JSON.stringify(scheduleCacheSource(cfg)),
+                -1
+            );
+            return GLib.build_filenamev([GLib.get_user_cache_dir(), 'sholat', 'schedules', key]);
+        };
+
+        const readCachedMonth = (year, month, cfg) => {
+            const ym = `${year}-${String(month).padStart(2, '0')}`;
+            const base = scheduleCacheBaseFor(cfg);
+            const total = new Date(year, month, 0).getDate();
+            const days = [];
+            for (let d = 1; d <= total; d++) {
+                const ymd = `${ym}-${String(d).padStart(2, '0')}`;
+                const path = GLib.build_filenamev([base, ym, `${ymd}.json`]);
+                if (!GLib.file_test(path, GLib.FileTest.EXISTS)) continue;
+                const [ok, bytes] = GLib.file_get_contents(path);
+                if (!ok) continue;
+                try {
+                    const raw = JSON.parse(new TextDecoder().decode(bytes));
+                    if (!raw || typeof raw !== 'object') continue;
+                    days.push({
+                        date: ymd,
+                        imsak: raw.imsak || '--:--',
+                        subuh: raw.subuh || '--:--',
+                        terbit: raw.terbit || '--:--',
+                        dhuha: raw.dhuha || '--:--',
+                        dzuhur: raw.dzuhur || '--:--',
+                        ashar: raw.ashar || '--:--',
+                        maghrib: raw.maghrib || '--:--',
+                        isya: raw.isya || '--:--',
+                    });
+                } catch (e) {}
+            }
+            return days;
+        };
+
+        const fetchMonthFromApi = async (year, month, cfg) => {
+            const monthStr = String(month).padStart(2, '0');
+            const isCoords = cfg.LOCATION_MODE === 'coords';
+            const country = cfg.COUNTRY || 'ID';
+            const headers = {
+                'User-Agent': 'SholatNextGnomeExtension/2.0 (https://github.com/GusThink/sholat-next)',
+            };
+            const isIndoCity = (!isCoords && country === 'ID');
+            let url;
+            if (isIndoCity) {
+                url = `https://api.myquran.com/v2/sholat/jadwal/${cfg.CITY_ID || '0606'}/${year}/${monthStr}`;
+            } else if (isCoords) {
+                url = `https://api.aladhan.com/v1/calendar/${year}/${month}?latitude=${cfg.LATITUDE || 0}&longitude=${cfg.LONGITUDE || 0}&method=${cfg.CALC_METHOD || 20}&school=${cfg.ASR_SCHOOL || 0}`;
+            } else {
+                url = `https://api.aladhan.com/v1/calendarByCity/${year}/${month}?city=${encodeURIComponent(cfg.CITY_NAME || 'Makkah')}&country=${encodeURIComponent(cfg.COUNTRY_NAME || 'Saudi Arabia')}&method=${cfg.CALC_METHOD || 4}&school=${cfg.ASR_SCHOOL || 0}`;
+            }
+
+            let days = [];
+            try {
+                days = parseMonthResponse(await fetchJson(url, headers));
+            } catch (e) {
+                if (!isIndoCity) throw e;
+            }
+            if (days.length) return days;
+
+            if (isIndoCity) {
+                // MyQuran gagal: fallback Aladhan (metode 20 = Kemenag).
+                const city = encodeURIComponent(
+                    (cfg.CITY_NAME || '').replace(/^(KAB\.|KOTA)\s+/i, '').trim() || 'Jakarta'
+                );
+                const fallbackUrl = `https://api.aladhan.com/v1/calendarByCity/${year}/${month}?city=${city}&country=Indonesia&method=20&school=${cfg.ASR_SCHOOL || 0}`;
+                return parseMonthResponse(await fetchJson(fallbackUrl, headers));
+            }
+            return days;
+        };
+
+        const collectExportDays = async (year, month) => {
+            const cfg = readExportConfig();
+            const total = new Date(year, month, 0).getDate();
+            let rawDays = readCachedMonth(year, month, cfg);
+            let source = 'cache';
+            if (rawDays.length < total) {
+                try {
+                    const fetched = await fetchMonthFromApi(year, month, cfg);
+                    if (fetched.length) {
+                        rawDays = fetched;
+                        source = 'jaringan';
+                    }
+                } catch (e) {
+                    if (rawDays.length === 0) throw e;
+                    source = 'cache sebagian';
+                }
+            }
+            if (rawDays.length === 0) throw new Error('Jadwal bulan ini tidak tersedia');
+
+            const loc = getLocale(cfg);
+            const corrections = {
+                subuh: settings.get_int('koreksi-subuh'),
+                dzuhur: settings.get_int('koreksi-dzuhur'),
+                ashar: settings.get_int('koreksi-ashar'),
+                maghrib: settings.get_int('koreksi-maghrib'),
+                isya: settings.get_int('koreksi-isya'),
+            };
+            const hijriOffset = settings.get_int('koreksi-hijri');
+            const days = rawDays.map(day => {
+                const adjusted = applyTimeCorrections(ensureImsak(day), corrections);
+                const [y, m, d] = day.date.split('-').map(Number);
+                const gregDate = new Date(y, m - 1, d);
+                const h = getHijriForDate(gregDate, hijriOffset);
+                const event = getIslamicEvent(h.day, h.month, loc, false);
+                return {
+                    ...adjusted,
+                    dzuhurLabel: gregDate.getDay() === 5 ? loc.prayerNames.jumat : undefined,
+                    events: event ? [{ type: event.type, label: event.label }] : [],
+                };
+            });
+
+            const monthName = loc.gregorianMonths[month] || '';
+            const ics = buildMonthIcs({
+                cityName: cfg.CITY_NAME || '',
+                calendarName: `Sholat Next — ${cfg.CITY_NAME || ''} ${monthName} ${year}`.trim(),
+                timezone: currentTimezone(),
+                days,
+                labels: {
+                    subuh: loc.prayerNames.subuh,
+                    dzuhur: loc.prayerNames.dzuhur,
+                    ashar: loc.prayerNames.ashar,
+                    maghrib: loc.prayerNames.maghrib,
+                    isya: loc.prayerNames.isya,
+                    imsak: loc.prayerNames.imsak,
+                },
+                eventLabels: {
+                    idul_fitri: loc.events.idulFitri,
+                    idul_adha: loc.events.idulAdha,
+                    tarawih: loc.events.tarawih,
+                },
+            });
+            return { ics, source, days: days.length };
+        };
+
+        const setExportBusy = (busy) => {
+            exportBtn.set_sensitive(!busy);
+            calendarBtn.set_sensitive(!busy);
+        };
+
+        exportBtn.connect('clicked', async () => {
+            const month = exportMonthRow.selected + 1;
+            const year = Math.round(exportYearRow.get_value());
+            setExportBusy(true);
+            exportStatusRow.subtitle = 'Menyiapkan jadwal…';
+            try {
+                const { ics, source, days } = await collectExportDays(year, month);
+                if (cancellable.is_cancelled()) return;
+                exportStatusRow.subtitle = `Jadwal siap (${days} hari, sumber: ${source}). Pilih lokasi berkas…`;
+                const dialog = new Gtk.FileDialog({
+                    title: 'Simpan kalender .ics',
+                    initial_name: `sholat-next-${year}-${String(month).padStart(2, '0')}.ics`,
+                    modal: true,
+                });
+                dialog.save(window, cancellable, (dlg, res) => {
+                    try {
+                        const file = dlg.save_finish(res);
+                        const path = file ? file.get_path() : null;
+                        if (!path) {
+                            exportStatusRow.subtitle = 'Ekspor dibatalkan.';
+                            return;
+                        }
+                        GLib.file_set_contents(path, ics);
+                        exportStatusRow.subtitle = `Tersimpan: ${path}`;
+                    } catch (e) {
+                        exportStatusRow.subtitle = 'Ekspor dibatalkan.';
+                    } finally {
+                        setExportBusy(false);
+                    }
+                });
+            } catch (e) {
+                if (e.matches && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
+                exportStatusRow.subtitle = `Gagal mengekspor: ${e.message || e}`;
+                setExportBusy(false);
+            }
+        });
+
+        calendarBtn.connect('clicked', async () => {
+            const month = exportMonthRow.selected + 1;
+            const year = Math.round(exportYearRow.get_value());
+            setExportBusy(true);
+            exportStatusRow.subtitle = 'Menyiapkan jadwal…';
+            try {
+                const { ics, source, days } = await collectExportDays(year, month);
+                if (cancellable.is_cancelled()) return;
+                const dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'sholat-next', 'exports']);
+                GLib.mkdir_with_parents(dir, 0o755);
+                const path = GLib.build_filenamev([dir, `sholat-next-${year}-${String(month).padStart(2, '0')}.ics`]);
+                GLib.file_set_contents(path, ics);
+                const uri = Gio.File.new_for_path(path).get_uri();
+                Gio.AppInfo.launch_default_for_uri(uri, null);
+                exportStatusRow.subtitle = `Dibuka di aplikasi kalender (${days} hari, sumber: ${source}).`;
+            } catch (e) {
+                if (e.matches && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
+                exportStatusRow.subtitle = `Gagal membuka kalender: ${e.message || e}`;
+            } finally {
+                setExportBusy(false);
+            }
+        });
     }
 }

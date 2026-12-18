@@ -22,6 +22,20 @@ export function getHijriForDate(date, offsetDays = 0) {
     }
 }
 
+export function getIslamicEvent(hDay, hMonth, loc = null, isLight = false) {
+    const e = loc?.events || I18N.id.events;
+    if (hMonth === 10 && hDay === 1) {
+        return { type: 'idul_fitri', label: e.idulFitri, color: isLight ? '#813d9c' : '#dc8add' };
+    }
+    if (hMonth === 12 && hDay === 10) {
+        return { type: 'idul_adha', label: e.idulAdha, color: isLight ? '#813d9c' : '#dc8add' };
+    }
+    if (hMonth === 9) {
+        return { type: 'tarawih', label: e.tarawih, color: isLight ? '#007b6c' : '#4fd6c0' };
+    }
+    return null;
+}
+
 export function getFastingInfo(gregDate, hDay, hMonth, loc = null, isLight = false) {
     const dow = gregDate.getDay(); // 0 Sun, 1 Mon, ... 4 Thu, 5 Fri, 6 Sat
     const f = loc ? loc.fasting : I18N.id.fasting;

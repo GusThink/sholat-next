@@ -52,6 +52,23 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 - Cuaca cache berumur 6–24 jam tetap ditampilkan dengan penanda "tersimpan" bila
   penyegaran gagal.
 
+### Kalender lanjutan
+
+- **Imsak** ikut tersimpan di cache harian (MyQuran/Aladhan) dan tampil di detail
+  kalender serta daftar lengkap; cache lama memakai `month.json` atau fallback
+  `subuh - 10 menit`.
+- **Penanda hari penting**: Idul Fitri (1 Syawal), Idul Adha (10 Dzulhijjah), dan
+  Tarawih sepanjang Ramadhan tampil sebagai titik warna di grid kalender, label
+  pada detail tanggal, legenda baru, dan bagian dari nama aksesibel tanggal.
+- **Ekspor .ics**: halaman Pengaturan → *Kalender & Ekspor* dapat mengekspor
+  jadwal sholat bulanan (termasuk keterangan Imsak dan label Jumat) beserta event
+  all-day Idul Fitri/Adha/Tarawih ke berkas `.ics` dengan folding 75 oktet.
+- **Buka di GNOME Calendar**: menyimpan berkas ke
+  `~/.local/share/sholat-next/exports/` lalu membukanya lewat aplikasi kalender
+  default (`text/calendar`) untuk diimpor.
+- Tes regresi untuk parser MyQuran/Aladhan, koreksi waktu, penanda hari penting,
+  dan pembuat iCalendar.
+
 ## [1.2.0] - 2026-12-18
 
 ### Ditambahkan
