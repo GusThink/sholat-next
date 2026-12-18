@@ -1,0 +1,53 @@
+# Changelog
+
+Semua perubahan penting pada proyek ini didokumentasikan di sini.
+Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
+versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
+
+## [1.1.0] - 2026-12-18
+
+### Ditambahkan
+
+- Pill hitung mundur di panel atas yang selalu tampil tipis dan redup, dengan kilau
+  cahaya berjalan mengitari border sebagai penanda panel tetap hidup.
+- Mode urgent 10 menit: border pill menguat dan berdenyut biru, label hitung mundur
+  memakai warna/bobot khusus, dan titik lingkaran progres ikut berdenyut.
+- Cuaca lokal di kartu utama: BMKG untuk wilayah Indonesia (termasuk pemilihan
+  kecamatan/kelurahan ADM4) dengan fallback Open-Meteo untuk luar negeri/koordinat.
+- Pengaturan baru `weather-enabled`, `bmkg-adm4`, dan `bmkg-area-label`.
+- Tes regresi `tests/prayer-rollover.cjs` (pergantian hari, notifikasi, cache,
+  restart timer, pill/kilau, animasi saat tidak tampil) dan `tests/modules.cjs`
+  untuk modul murni.
+- Skrip `scripts/check.sh` dan `scripts/build-zip.sh`, serta pipeline CI GitHub Actions.
+- Dokumentasi arsitektur di `docs/ARCHITECTURE.md`.
+
+### Diubah
+
+- Hitung mundur panel dan kartu memakai format penuh `HH:MM:SS` agar tidak terbaca
+  sebagai jam.
+- Kilau pill bergerak mengitari border searah jarum jam (bukan sapuan kiri-kanan),
+  dengan ekor memudar dan kepala paling terang; ~8 detik/putaran (normal) dan
+  ~5,3 detik/putaran (urgent).
+- Logika murni dipisahkan dari `extension.js` ke `extension/lib/` (i18n, waktu,
+  kiblat, cuaca, Hijriah) agar dapat diuji terpisah.
+- Deskripsi metadata menyebut dukungan cuaca lokal BMKG/Open-Meteo.
+
+### Diperbaiki
+
+- Timer 1 detik dari `_update()` tidak lagi tertimpa jadwal 30 detik saat startup,
+  sehingga detikan panel langsung berjalan setelah login.
+- Hitung mundur tidak macet bila sumber waktu tersendat: nilai tampilan tetap maju
+  satu detik per tick dan kembali sinkron saat sumber pulih.
+- Kebocoran resource dicegah: timer, signal, dan sesi HTTP dilepas saat destroy;
+  animasi berhenti saat actor tidak `mapped` (layar terkunci/blank).
+
+### Kinerja
+
+- Cache konfigurasi dan jadwal harian di memori, guard pembaruan teks/gaya/visibilitas,
+  pemeriksaan notifikasi hanya di jendela relevan, dan pembersihan signal allocation.
+- Overhead ekstensi terukur ~3 poin persen satu core pada penggunaan normal.
+
+## [1.0.0] - 2026-11-22
+
+Rilis awal: jadwal sholat harian, hitung mundur panel, kalender Hijriah/Masehi dengan
+penanda puasa, kompas kiblat, audio chime, multi-bahasa (ID/EN/AR), dan tema gelap/terang.

@@ -46,6 +46,21 @@
       <summary>Rotate Date on Top Bar</summary>
       <description>Alternate between prayer countdown and Gregorian/Hijri date every 10 seconds on the top panel.</description>
     </key>
+    <key name="weather-enabled" type="b">
+      <default>true</default>
+      <summary>Show Local Weather</summary>
+      <description>Display current local weather summary on the prayer card via BMKG (Indonesia) or Open-Meteo.</description>
+    </key>
+    <key name="bmkg-adm4" type="s">
+      <default>''</default>
+      <summary>BMKG ADM4 Village Code</summary>
+      <description>Optional manual BMKG kelurahan/desa ADM4 code overriding automatic city-center resolution.</description>
+    </key>
+    <key name="bmkg-area-label" type="s">
+      <default>''</default>
+      <summary>BMKG Area Label</summary>
+      <description>Human-readable Kecamatan/Kelurahan label for manual BMKG ADM4 selection.</description>
+    </key>
     <key name="location-mode" type="s">
       <default>'city'</default>
       <summary>Location Input Mode</summary>

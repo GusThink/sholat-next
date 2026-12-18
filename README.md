@@ -11,7 +11,8 @@ Ekstensi GNOME Shell modern dan ringkas untuk menampilkan jadwal sholat, hitung 
 
 1. **Widget Panel Atas (Top Bar):**
    * Lingkaran progres (*Circular Progress Ring*) yang terisi seiring waktu menuju sholat berikutnya.
-   * Penekanan visual otomatis (*highlight pill*) dan hitung mundur detik real-time saat **10 menit menjelang adzan**.
+   * Tanpa bullet pemisah: hitung mundur tampil penuh `HH:MM:SS` (selaras dengan kartu) agar tidak terbaca sebagai jam.
+   * Hitung mundur selalu diberi border *pill* tipis & redup sebagai pemisah antara jam sholat dan hitung mundur, dengan kilau cahaya biru-putih yang meluncur mengitari border sebagai penanda visual panel terus hidup; saat **10 menit menjelang adzan** border *pill* menguat, kilau lebih tegas, dan berdenyut biru terang, serta titik di lingkaran progres ikut berdenyut.
    * Rotasi otomatis setiap 10 detik untuk menampilkan tanggal Masehi & Hijriah (dapat diaktifkan/nonaktifkan di Pengaturan).
 2. **Kartu Utama (Nusa Card & Mode Klasik):**
    * Busur lintasan matahari/bulan beserta posisi waktu Subuh, Terbit, Dzuhur (otomatis menjadi **Jumat** di hari Jumat), Ashar, Maghrib, dan Isya, plus info waktu Dhuha.
@@ -24,7 +25,9 @@ Ekstensi GNOME Shell modern dan ringkas untuk menampilkan jadwal sholat, hitung 
    * Penanda warna untuk Puasa Senin-Kamis, Ayyamul Bidh, dan Puasa Khusus (Ramadhan, Asyura, Arafah, dll).
 5. **Pengingat & Audio Chime Lembut:**
    * Notifikasi desktop 10 menit sebelum dan tepat saat waktu sholat masuk disertai nada *chime* lembut bawaan (`assets/chime.wav`).
-6. **Multi-Negara & Multi-Bahasa:**
+6. **Cuaca Lokal Otomatis:**
+   * Menampilkan ringkasan suhu, kondisi cuaca, dan kelembapan daerah pengguna di kartu utama bersumber dari **BMKG** (untuk kota Indonesia) dengan fallback **Open-Meteo** (untuk luar negeri/koordinat).
+7. **Multi-Negara & Multi-Bahasa:**
    * Mendukung pencarian kota Indonesia (MyQuran API), kota internasional & koordinat Latitude/Longitude (Aladhan API + OpenStreetMap Nominatim), serta pilihan mazhab Ashar (Standar & Hanafi).
    * Tersedia dalam **Bahasa Indonesia**, **English (US)**, dan **العربية (RTL)** — direkomendasikan memasang font **Tajawal** untuk tampilan Arab terbaik.
 
@@ -37,8 +40,13 @@ Setelah terbit, cukup pasang langsung dari halaman **Sholat Next** di [extension
 
 ### Pemasangan Manual dari Paket `.shell-extension.zip`
 ```bash
+./scripts/build-zip.sh
+gnome-extensions install --force sholat-next@aazeed.github.com.shell-extension.zip
+```
+Alternatif tanpa skrip:
+```bash
 cd extension
-gnome-extensions pack --extra-source=assets --extra-source=LICENSE --force --out-dir=.. .
+gnome-extensions pack --extra-source=assets --extra-source=lib --extra-source=LICENSE --force --out-dir=.. .
 gnome-extensions install --force ../sholat-next@aazeed.github.com.shell-extension.zip
 ```
 Lalu aktifkan melalui aplikasi **Extensions / Extension Manager** atau:
@@ -49,14 +57,29 @@ gnome-extensions enable sholat-next@aazeed.github.com
 
 ---
 
+## 🛠️ Pengembangan
+
+```bash
+./scripts/check.sh      # sintaks ESM, skema GSettings, tes regresi, whitespace
+./scripts/build-zip.sh  # paket rilis + checksum SHA-256
+```
+
+Struktur berkas dan alur data dijelaskan di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md);
+riwayat perubahan ada di [CHANGELOG.md](CHANGELOG.md). Pipeline CI
+(`.github/workflows/ci.yml`) menjalankan pemeriksaan yang sama pada setiap push/PR.
+
+---
+
 ## ⚙️ Pengaturan & Privasi Jaringan
 
 Klik ikon **Gear (⚙️)** langsung di sudut kanan atas kartu jadwal sholat, kalender, atau kompas kiblat untuk mengatur lokasi, koordinat, metode hisab, mazhab, bahasa, tema, koreksi waktu, dan suara *chime*.
 
-Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, dan koordinat kiblat secara lokal (tanpa pelacakan atau pengumpulan data pengguna):
+Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`
 * `api.aladhan.com`
 * `nominatim.openstreetmap.org`
+* `api.bmkg.go.id` & `wilayah.id`
+* `api.open-meteo.com`
 
 ---
 

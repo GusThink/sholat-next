@@ -1,7 +1,8 @@
 {
   "name": "Sholat Next",
-  "description": "Displays daily Islamic prayer times, top-bar circular countdown ring with 10-minute alert, Hijri & Gregorian calendar with fasting markers, Qibla compass, gentle audio chime reminders, multi-language (EN/ID/AR RTL), and Dark/Light themes.",
+  "description": "Displays daily Islamic prayer times, top-bar circular countdown ring with 10-minute alert, Hijri & Gregorian calendar with fasting markers, Qibla compass, local weather (BMKG/Open-Meteo), gentle audio chime reminders, multi-language (EN/ID/AR RTL), and Dark/Light themes.",
   "uuid": "sholat-next@aazeed.github.com",
+  "version-name": "1.1.0",
   "settings-schema": "org.gnome.shell.extensions.sholat-next",
   "shell-version": [
     "45",

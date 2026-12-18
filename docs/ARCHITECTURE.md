@@ -1,0 +1,69 @@
+# Arsitektur Sholat Next
+
+Dokumen singkat ini menjelaskan pembagian berkas dan alur data ekstensi agar
+perubahan berikutnya tidak menambah beban pada `extension.js`.
+
+## Struktur
+
+```
+extension/
+├── extension.js        # Entry point GNOME Shell: SholatNextButton + lifecycle
+├── prefs.js            # Halaman preferensi GTK4/Adwaita
+├── stylesheet.css      # Gaya panel, kartu, kalender, dan pill
+├── metadata.json       # Metadata ekstensi (UUID, shell-version)
+├── lib/
+│   ├── i18n.js         # I18N, nama bulan Hijriah/Masehi, nama hari, getLocale()
+│   ├── time.js         # formatCountdownClock(), toMinutes(), adjustTime()
+│   ├── qibla.js        # calculateQibla(), calculateDistanceKm(), validasi koordinat
+│   ├── weather.js      # Pemetaan BMKG/Open-Meteo, pencocokan wilayah, ringkasan
+│   └── hijri.js        # Konversi Hijriah, penanda puasa, rentang bulan
+├── schemas/            # Skema GSettings
+└── assets/             # chime.wav
+```
+
+`extension/lib/` hanya berisi fungsi murni tanpa impor `gi://` atau GLib. Modul
+tersebut bisa dijalankan di Node.js untuk pengujian. Metode di `SholatNextButton`
+yang memakai fungsi-fungsi itu dipertahankan sebagai pembungkus tipis, sehingga
+pemanggilan internal dan tes lama tidak berubah.
+
+## Alur data
+
+1. **Pengaturan** dibaca dari GSettings lalu digabung dengan berkas konfigurasi
+   `~/.config/sholat/config` (kompatibilitas CLI). Hasilnya disimpan di
+   `_configCache` sampai ada perubahan setting.
+2. **Jadwal** diambil dari cache disk `~/.cache/sholat` (`today-*.json`,
+   `month.json`, `hijri-*.json`). Cache harian di memori (`_todayScheduleCache`)
+   menghindari pembacaan berkas berulang pada setiap tick.
+3. **`_tick()`** dijalankan tiap 1 detik saat hitung mundur aktif, atau tiap
+   10/30 detik saat menampilkan tanggal. Fungsi ini menghitung sholat berikutnya,
+   memperbarui panel, kartu yang terbuka, dan notifikasi.
+4. **Render panel** memakai guard: teks, kelas gaya, visibilitas, dan arah RTL
+   hanya diubah bila nilainya berbeda.
+5. **Animasi** (kilau pill, denyut, kompas, matahari) berhenti saat actor tidak
+   `mapped`, misalnya ketika layar terkunci.
+
+## Siklus hidup
+
+- `enable()` membuat satu `SholatNextButton` dan mendaftarkannya ke panel.
+- `disable()` memanggil `destroy()`; `_onDestroy()` menghentikan semua timer,
+  melepas signal, membatalkan HTTP, dan mengosongkan referensi actor.
+- Setiap timer memakai token agar source lama tidak memproses tick setelah
+  dijadwalkan ulang.
+
+## Pengujian dan rilis
+
+```bash
+./scripts/check.sh      # sintaks ESM, skema, tes regresi, whitespace
+./scripts/build-zip.sh  # membuat sholat-next@aazeed.github.com.shell-extension.zip
+```
+
+Tes memuat `extension.js` dan `extension/lib/*.js` ke dalam satu konteks `vm`
+dengan stub GNOME (`GLib`, `Cairo`, `Clutter`, `St`, `Soup`). Tambahkan stub baru
+di `tests/prayer-rollover.cjs` bila logika yang diuji menyentuh API GNOME lain.
+
+## Aturan kontribusi
+
+- Jangan menambah impor `gi://` ke `extension/lib/`.
+- Pertahankan `git diff --check` bersih dan jalankan `./scripts/check.sh` sebelum commit.
+- Perubahan pada skema GSettings harus disertai penyesuaian `prefs.js`.
+- Uji di GNOME Shell Wayland dengan logout/login sebelum merilis ZIP.

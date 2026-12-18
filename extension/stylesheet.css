@@ -19,10 +19,6 @@
     font-feature-settings: "tnum";
 }
 
-.sholat-panel-sep {
-    opacity: 0.45;
-}
-
 .sholat-panel-countdown {
     opacity: 0.80;
     font-weight: 500;
@@ -30,13 +26,12 @@
 }
 
 .sholat-panel-countdown-urgent {
-    background-color: rgba(53, 132, 228, 0.28);
-    border: 1px solid rgba(98, 160, 234, 0.50);
-    border-radius: 99px;
-    padding: 1px 7px;
-    color: #8cc2ff;
+    /* Border & latar pill dilukis oleh _panelPillArea (St.DrawingArea); kelas ini hanya
+       mengatur warna teks dan bobot huruf agar tidak kalah oleh stylesheet tema.
+       opacity: 1 menimpa .sholat-panel-countdown bila kelas berganti bersamaan. */
+    opacity: 1;
+    color: #a5d0ff;
     font-weight: 700;
-    font-size: 0.90em;
     font-feature-settings: "tnum";
 }
 
@@ -50,12 +45,30 @@
    ======================================================== */
 .nusa-card-container {
     width: 496px;
+    min-width: 496px;
+    max-width: 496px;
     background-color: rgba(18, 18, 22, 0.98);
     border-radius: 20px;
     padding: 16px 18px 14px 18px;
     margin: 4px;
     border: 1px solid rgba(255, 255, 255, 0.1);
     box-shadow: 0 10px 24px rgba(66, 133, 244, 0.28);
+}
+
+.nusa-card-viewport {
+    width: 458px;
+    min-width: 458px;
+    max-width: 458px;
+}
+
+.nusa-card-page {
+    width: 458px;
+    min-width: 458px;
+    max-width: 458px;
+    margin: 0;
+    padding: 0;
+    background-color: transparent;
+    border: none;
 }
 
 .nusa-header-title {
@@ -107,6 +120,50 @@
     font-size: 0.88em;
     font-weight: 600;
     color: rgba(255, 255, 255, 0.85);
+}
+
+.nusa-weather-btn {
+    margin-top: 4px;
+    padding: 2px 8px 2px 6px;
+    border-radius: 99px;
+    background-color: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.nusa-weather-btn:hover {
+    background-color: rgba(53, 132, 228, 0.16);
+    border-color: rgba(98, 160, 234, 0.34);
+}
+
+.nusa-weather-icon {
+    color: rgba(180, 215, 255, 0.92);
+}
+
+.nusa-weather-text {
+    font-size: 0.72em;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.88);
+}
+
+.nusa-weather-hum {
+    font-size: 0.70em;
+    font-weight: 500;
+    color: rgba(180, 215, 255, 0.78);
+}
+
+.nusa-weather-src {
+    font-size: 0.64em;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.48);
+    margin-left: 5px;
+    margin-right: 1px;
+}
+
+.nusa-weather-sub {
+    font-size: 0.64em;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.54);
+    margin-top: 2px;
 }
 
 .nusa-next-sub {
@@ -225,8 +282,29 @@
     spacing: 2px;
 }
 
+.card-arrow-btn {
+    width: 24px;
+    height: 22px;
+    min-width: 24px;
+    min-height: 22px;
+    border-radius: 7px;
+    padding: 0;
+    margin: 0 3px;
+    text-align: center;
+    background-color: rgba(255, 255, 255, 0.07);
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 1.05em;
+    font-weight: bold;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.card-arrow-btn:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
 .card-dot-btn {
-    padding: 4px 2px;
+    padding: 6px 3px;
     margin: 0;
     border-radius: 6px;
 }
@@ -465,6 +543,33 @@
     color: rgba(30, 32, 36, 0.80);
 }
 
+.nusa-card-light .nusa-weather-btn {
+    background-color: rgba(28, 113, 216, 0.06);
+    border: 1px solid rgba(28, 113, 216, 0.14);
+}
+
+.nusa-card-light .nusa-weather-btn:hover {
+    background-color: rgba(28, 113, 216, 0.13);
+    border-color: rgba(28, 113, 216, 0.34);
+}
+
+.nusa-card-light .nusa-weather-icon,
+.nusa-card-light .nusa-weather-hum {
+    color: rgba(28, 113, 216, 0.90);
+}
+
+.nusa-card-light .nusa-weather-text {
+    color: rgba(30, 32, 36, 0.86);
+}
+
+.nusa-card-light .nusa-weather-src {
+    color: rgba(30, 32, 36, 0.50);
+}
+
+.nusa-card-light .nusa-weather-sub {
+    color: rgba(30, 32, 36, 0.56);
+}
+
 .nusa-card-light .nusa-next-sub,
 .nusa-card-light .nusa-prayer-col-name,
 .nusa-card-light .nusa-dhuha-name {
@@ -570,6 +675,17 @@
 
 .nusa-card-light .card-dot-btn:hover .card-dot {
     background-color: rgba(0, 0, 0, 0.36);
+}
+
+.nusa-card-light .card-arrow-btn {
+    background-color: rgba(0, 0, 0, 0.05);
+    color: rgba(30, 32, 36, 0.85);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.nusa-card-light .card-arrow-btn:hover {
+    background-color: rgba(0, 0, 0, 0.12);
+    color: #1e2024;
 }
 
 /* ========================================================

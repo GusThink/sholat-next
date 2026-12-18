@@ -6,50 +6,6 @@ import Soup from 'gi://Soup?version=3.0';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-function deleteRecursive(file) {
-    try {
-        const type = file.query_file_type(Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
-        if (type === Gio.FileType.DIRECTORY) {
-            const enumerator = file.enumerate_children(
-                'standard::name,standard::type',
-                Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
-                null
-            );
-            let info;
-            while ((info = enumerator.next_file(null)) !== null) {
-                deleteRecursive(file.get_child(info.get_name()));
-            }
-            enumerator.close(null);
-        }
-        file.delete(null);
-    } catch (e) {
-        // Ignore missing files
-    }
-}
-
-function clearScheduleCache() {
-    const cachePath = GLib.build_filenamev([GLib.get_user_cache_dir(), 'sholat']);
-    const dir = Gio.File.new_for_path(cachePath);
-    if (!dir.query_exists(null)) return;
-
-    try {
-        const enumerator = dir.enumerate_children(
-            'standard::name,standard::type',
-            Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
-            null
-        );
-        let info;
-        while ((info = enumerator.next_file(null)) !== null) {
-            const name = info.get_name();
-            if (name === 'notified') continue;
-            deleteRecursive(dir.get_child(name));
-        }
-        enumerator.close(null);
-    } catch (e) {
-        // Ignore cleanup errors
-    }
-}
-
 export default class SholatNextPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         window.set_default_size(620, 780);
@@ -157,6 +113,14 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         settings.bind('panel-date-rotation', panelDateRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         styleGroup.add(panelDateRow);
 
+        const weatherRow = new Adw.SwitchRow({
+            title: 'Info Cuaca Lokal',
+            subtitle: 'Tampilkan suhu & kondisi cuaca terkini di kartu utama (sumber: BMKG / Open-Meteo).',
+            active: settings.get_boolean('weather-enabled'),
+        });
+        settings.bind('weather-enabled', weatherRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        styleGroup.add(weatherRow);
+
         // ==========================================
         // 3. GRUP NEGARA, METODE HISAB, & MAZHAB ASHAR
         // ==========================================
@@ -229,7 +193,6 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             if (suppressMethodSignal) return;
             const m = calcMethods[calcMethodRow.selected];
             if (m) {
-                clearScheduleCache();
                 settings.set_int('calc-method', m.id);
             }
         });
@@ -247,7 +210,6 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             selected: settings.get_int('asr-school') === 1 ? 1 : 0,
         });
         schoolRow.connect('notify::selected', () => {
-            clearScheduleCache();
             settings.set_int('asr-school', schoolRow.selected === 1 ? 1 : 0);
         });
         countryGroup.add(schoolRow);
@@ -328,7 +290,6 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             if (suppressSaudiSignal) return;
             const sc = saudiCities[saudiCityRow.selected];
             if (sc) {
-                clearScheduleCache();
                 settings.set_string('country', 'SA');
                 settings.set_string('country-name', 'Saudi Arabia');
                 settings.set_int('calc-method', 4);
@@ -378,6 +339,7 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         applyCoordBtnRow.add_suffix(applyCoordBtn);
         locationGroup.add(applyCoordBtnRow);
 
+        let syncBmkgSection = () => {};
         const updateVisibility = () => {
             const isCoords = (locationModeRow.selected === 1);
             const currentPreset = countryPresets[countryRow.selected] || countryPresets[0];
@@ -391,6 +353,7 @@ export default class SholatNextPreferences extends ExtensionPreferences {
 
             indoSearchRow.set_visible(isIndoCity);
             if (!isIndoCity) searchResultsGroup.set_visible(false);
+            syncBmkgSection(isIndoCity);
 
             saudiCityRow.set_visible(isSaudi);
             customCityRow.set_visible(isCoords || isOtherCity || isSaudi);
@@ -403,7 +366,6 @@ export default class SholatNextPreferences extends ExtensionPreferences {
 
         locationModeRow.connect('notify::selected', () => {
             const newMode = locationModeMap[locationModeRow.selected] || 'city';
-            clearScheduleCache();
             settings.set_string('location-mode', newMode);
             if (newMode === 'coords') {
                 const lat = settings.get_double('latitude');
@@ -421,7 +383,6 @@ export default class SholatNextPreferences extends ExtensionPreferences {
 
         countryRow.connect('notify::selected', () => {
             const selected = countryPresets[countryRow.selected];
-            clearScheduleCache();
 
             settings.set_string('country', selected.code);
             if (selected.code !== 'OTHER') {
@@ -462,7 +423,6 @@ export default class SholatNextPreferences extends ExtensionPreferences {
                 currentCityRow.set_subtitle('Koordinat tidak valid (Lat: -90..90, Lon: -180..180)');
                 return;
             }
-            clearScheduleCache();
             settings.set_double('latitude', latVal);
             settings.set_double('longitude', lonVal);
             if (city) {
@@ -486,7 +446,6 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             const city = customCityRow.get_text().trim();
             const country = customCountryRow.get_text().trim();
             if (!city && !country) return;
-            clearScheduleCache();
             if (country) settings.set_string('country-name', country);
             if (city) settings.set_string('city-name', city);
             currentCityRow.set_subtitle(formatLocationSubtitle());
@@ -543,16 +502,18 @@ export default class SholatNextPreferences extends ExtensionPreferences {
                                 css_classes: ['suggested-action'],
                             });
                             selectBtn.connect('clicked', () => {
-                                clearScheduleCache();
                                 settings.set_string('country', 'ID');
                                 settings.set_string('country-name', 'Indonesia');
                                 settings.set_string('city-id', String(c.id));
                                 settings.set_string('city-name', c.lokasi);
+                                settings.set_string('bmkg-adm4', '');
+                                settings.set_string('bmkg-area-label', '');
 
                                 currentCityRow.set_subtitle(formatLocationSubtitle());
                                 searchResultsGroup.set_visible(false);
                                 clearSearchResults();
                                 indoSearchRow.set_text('');
+                                syncBmkgSection(true, true);
                             });
                             cityRow.add_suffix(selectBtn);
                             searchResultRows.push(cityRow);
@@ -576,6 +537,290 @@ export default class SholatNextPreferences extends ExtensionPreferences {
 
         indoSearchRow.connect('apply', performSearch);
         indoSearchRow.connect('entry-activated', performSearch);
+
+        // ==========================================
+        // 4B. WILAYAH PRAKIRAAN CUACA BMKG (ADM4)
+        // ==========================================
+        const bmkgWeatherGroup = new Adw.PreferencesGroup({
+            title: 'Wilayah Prakiraan Cuaca BMKG',
+            description: 'Pilih kecamatan & kelurahan/desa spesifik agar prakiraan cuaca BMKG sesuai lokasi Anda.',
+        });
+        page.add(bmkgWeatherGroup);
+
+        const formatBmkgStatus = () => {
+            const adm4 = (settings.get_string('bmkg-adm4') || '').trim();
+            const label = (settings.get_string('bmkg-area-label') || '').trim();
+            if (adm4) {
+                return label ? `${label} (${adm4})` : `Kode BMKG: ${adm4}`;
+            }
+            return 'Otomatis (mengikuti pusat kota/kabupaten)';
+        };
+
+        const clearWeatherCache = () => {
+            try {
+                const cachePath = GLib.build_filenamev([GLib.get_user_cache_dir(), 'sholat-next']);
+                const dir = Gio.File.new_for_path(cachePath);
+                if (!dir.query_exists(null)) return;
+                const enumerator = dir.enumerate_children('standard::name,standard::type', Gio.FileQueryInfoFlags.NONE, null);
+                let info;
+                while ((info = enumerator.next_file(null)) !== null) {
+                    const name = info.get_name();
+                    if (/^weather-(?!adm4-).*\.json$/.test(name)) {
+                        enumerator.get_child(info).delete(null);
+                    }
+                }
+            } catch (e) {}
+        };
+
+        const bmkgStatusRow = new Adw.ActionRow({
+            title: 'Wilayah BMKG Aktif',
+            subtitle: formatBmkgStatus(),
+        });
+        const bmkgAutoBtn = new Gtk.Button({
+            label: 'Otomatis',
+            valign: Gtk.Align.CENTER,
+            sensitive: Boolean((settings.get_string('bmkg-adm4') || '').trim()),
+        });
+        bmkgStatusRow.add_suffix(bmkgAutoBtn);
+        bmkgWeatherGroup.add(bmkgStatusRow);
+
+        let bmkgDistricts = [];
+        let bmkgVillages = [];
+        let suppressDistrictSignal = false;
+        let loadedCityName = '';
+        let bmkgReqGen = 0;
+
+        const bmkgDistrictRow = new Adw.ComboRow({
+            title: 'Kecamatan',
+            model: new Gtk.StringList({ strings: ['Memuat daftar kecamatan...'] }),
+            sensitive: false,
+        });
+        bmkgWeatherGroup.add(bmkgDistrictRow);
+
+        const bmkgVillageRow = new Adw.ComboRow({
+            title: 'Kelurahan / Desa',
+            model: new Gtk.StringList({ strings: ['Pilih kecamatan terlebih dahulu'] }),
+            sensitive: false,
+        });
+        bmkgWeatherGroup.add(bmkgVillageRow);
+
+        const bmkgActionRow = new Adw.ActionRow({
+            title: 'Kelurahan Terpilih',
+            subtitle: 'Tekan Terapkan untuk memakai wilayah pilihan ini',
+        });
+        const bmkgReloadBtn = new Gtk.Button({
+            label: 'Muat Ulang',
+            valign: Gtk.Align.CENTER,
+        });
+        const bmkgApplyBtn = new Gtk.Button({
+            label: 'Terapkan',
+            valign: Gtk.Align.CENTER,
+            css_classes: ['suggested-action'],
+            sensitive: false,
+        });
+        bmkgActionRow.add_suffix(bmkgReloadBtn);
+        bmkgActionRow.add_suffix(bmkgApplyBtn);
+        bmkgWeatherGroup.add(bmkgActionRow);
+
+        const fetchJson = (url, headers = null) => new Promise((resolve, reject) => {
+            try {
+                const msg = Soup.Message.new('GET', url);
+                if (headers) {
+                    for (const [k, v] of Object.entries(headers)) {
+                        msg.request_headers.append(k, v);
+                    }
+                }
+                httpSession.send_and_read_async(msg, GLib.PRIORITY_DEFAULT, cancellable, (session, res) => {
+                    try {
+                        const bytes = session.send_and_read_finish(res);
+                        if (msg.get_status() !== Soup.Status.OK) {
+                            reject(new Error(`HTTP ${msg.get_status()}`));
+                            return;
+                        }
+                        const txt = new TextDecoder().decode(bytes.get_data());
+                        resolve(JSON.parse(txt));
+                    } catch (err) {
+                        reject(err);
+                    }
+                });
+            } catch (err) {
+                reject(err);
+            }
+        });
+
+        const normalizeRegion = (str) => (str || '')
+            .toLowerCase()
+            .replace(/^(kabupaten|kab\.|kota)\s+/i, '')
+            .replace(/[^a-z0-9]/g, '');
+
+        const matchBestRegion = (items, targetName, preferType = null) => {
+            if (!Array.isArray(items) || items.length === 0) return null;
+            const normTarget = normalizeRegion(targetName);
+            let best = null;
+            let bestScore = -1;
+            for (const item of items) {
+                const rawName = (item.name || '').toLowerCase();
+                const normItem = normalizeRegion(item.name);
+                if (!normItem) continue;
+                let score = 0;
+                if (normItem === normTarget) score = 100;
+                else if (normItem.includes(normTarget) || normTarget.includes(normItem)) score = 60;
+                if (score > 0 && preferType) {
+                    const isKota = /^kota\b/.test(rawName);
+                    const isKab = /^(kabupaten|kab\.?)\b/.test(rawName);
+                    if ((preferType === 'kota' && isKota) || (preferType === 'kab' && isKab)) score += 20;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = item;
+                }
+            }
+            return bestScore > 0 ? best : items[0];
+        };
+
+        const updateBmkgStatusUi = () => {
+            bmkgStatusRow.set_subtitle(formatBmkgStatus());
+            bmkgAutoBtn.set_sensitive(Boolean((settings.get_string('bmkg-adm4') || '').trim()));
+        };
+
+        const loadBmkgVillages = async (distCode, gen) => {
+            bmkgVillages = [];
+            bmkgVillageRow.set_sensitive(false);
+            bmkgApplyBtn.set_sensitive(false);
+            bmkgVillageRow.set_model(new Gtk.StringList({ strings: ['Memuat kelurahan/desa...'] }));
+            try {
+                const vilParsed = await fetchJson(`https://wilayah.id/api/villages/${distCode}.json`);
+                if (cancellable.is_cancelled() || gen !== bmkgReqGen) return;
+                const list = Array.isArray(vilParsed?.data) ? vilParsed.data : [];
+                if (list.length === 0) {
+                    bmkgVillageRow.set_model(new Gtk.StringList({ strings: ['Data kelurahan kosong'] }));
+                    return;
+                }
+                bmkgVillages = list;
+                bmkgVillageRow.set_model(new Gtk.StringList({ strings: list.map(v => v.name) }));
+                const savedAdm4 = (settings.get_string('bmkg-adm4') || '').trim();
+                const savedIdx = savedAdm4 ? list.findIndex(v => v.code === savedAdm4) : -1;
+                bmkgVillageRow.set_selected(savedIdx >= 0 ? savedIdx : 0);
+                bmkgVillageRow.set_sensitive(true);
+                bmkgApplyBtn.set_sensitive(true);
+            } catch (err) {
+                if (err.matches && err.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
+                bmkgVillageRow.set_model(new Gtk.StringList({ strings: ['Gagal memuat kelurahan'] }));
+            }
+        };
+
+        const loadBmkgDistricts = async () => {
+            const rawCity = (settings.get_string('city-name') || '').trim();
+            const cityClean = rawCity.replace(/^(KAB\.|KOTA)\s+/i, '').trim();
+            if (!cityClean) return;
+
+            const gen = ++bmkgReqGen;
+            loadedCityName = rawCity;
+            bmkgDistricts = [];
+            bmkgVillages = [];
+            bmkgDistrictRow.set_sensitive(false);
+            bmkgVillageRow.set_sensitive(false);
+            bmkgApplyBtn.set_sensitive(false);
+            bmkgReloadBtn.set_sensitive(false);
+            bmkgDistrictRow.set_model(new Gtk.StringList({ strings: ['Memuat kecamatan...'] }));
+            bmkgVillageRow.set_model(new Gtk.StringList({ strings: ['Menunggu daftar kecamatan...'] }));
+
+            try {
+                const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(`${cityClean}, Indonesia`)}&format=json&addressdetails=1&accept-language=id&limit=1`;
+                const nomParsed = await fetchJson(nomUrl, {
+                    'User-Agent': 'SholatNextGnomeExtension/2.0 (https://github.com/GusThink/sholat-next)',
+                });
+                if (cancellable.is_cancelled() || gen !== bmkgReqGen) return;
+
+                const first = Array.isArray(nomParsed) ? nomParsed[0] : null;
+                const stateName = first?.address?.state || first?.address?.region || '';
+                if (!stateName) throw new Error('Provinsi tidak ditemukan');
+
+                const provParsed = await fetchJson('https://wilayah.id/api/provinces.json');
+                if (cancellable.is_cancelled() || gen !== bmkgReqGen) return;
+                const prov = matchBestRegion(provParsed?.data, stateName);
+                if (!prov?.code) throw new Error('Provinsi tidak cocok');
+
+                const preferType = /^KOTA\b/i.test(rawCity) ? 'kota' : (/^KAB\./i.test(rawCity) ? 'kab' : null);
+                const regParsed = await fetchJson(`https://wilayah.id/api/regencies/${prov.code}.json`);
+                if (cancellable.is_cancelled() || gen !== bmkgReqGen) return;
+                const reg = matchBestRegion(regParsed?.data, rawCity, preferType);
+                if (!reg?.code) throw new Error('Kabupaten/Kota tidak cocok');
+
+                const distParsed = await fetchJson(`https://wilayah.id/api/districts/${reg.code}.json`);
+                if (cancellable.is_cancelled() || gen !== bmkgReqGen) return;
+                const list = Array.isArray(distParsed?.data) ? distParsed.data : [];
+                if (list.length === 0) throw new Error('Kecamatan kosong');
+
+                bmkgDistricts = list;
+                suppressDistrictSignal = true;
+                bmkgDistrictRow.set_model(new Gtk.StringList({ strings: list.map(d => d.name) }));
+
+                const savedAdm4 = (settings.get_string('bmkg-adm4') || '').trim();
+                const savedDistCode = savedAdm4 ? savedAdm4.split('.').slice(0, 3).join('.') : '';
+                let initIdx = savedDistCode ? list.findIndex(d => d.code === savedDistCode) : -1;
+                if (initIdx < 0) {
+                    const guessed = matchBestRegion(list, cityClean);
+                    initIdx = guessed ? list.findIndex(d => d.code === guessed.code) : 0;
+                }
+                if (initIdx < 0) initIdx = 0;
+                bmkgDistrictRow.set_selected(initIdx);
+                suppressDistrictSignal = false;
+                bmkgDistrictRow.set_sensitive(true);
+                bmkgReloadBtn.set_sensitive(true);
+
+                await loadBmkgVillages(list[initIdx].code, gen);
+            } catch (err) {
+                if (err.matches && err.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
+                bmkgReloadBtn.set_sensitive(true);
+                bmkgDistrictRow.set_model(new Gtk.StringList({ strings: ['Gagal memuat kecamatan'] }));
+                bmkgVillageRow.set_model(new Gtk.StringList({ strings: ['Klik Muat Ulang untuk mencoba lagi'] }));
+            }
+        };
+
+        bmkgDistrictRow.connect('notify::selected', () => {
+            if (suppressDistrictSignal) return;
+            const dist = bmkgDistricts[bmkgDistrictRow.selected];
+            if (dist?.code) {
+                loadBmkgVillages(dist.code, ++bmkgReqGen);
+            }
+        });
+
+        bmkgReloadBtn.connect('clicked', () => {
+            loadBmkgDistricts();
+        });
+
+        bmkgApplyBtn.connect('clicked', () => {
+            const vil = bmkgVillages[bmkgVillageRow.selected];
+            const dist = bmkgDistricts[bmkgDistrictRow.selected];
+            if (!vil?.code) return;
+            const areaLabel = dist?.name ? `${vil.name}, Kec. ${dist.name}` : vil.name;
+            clearWeatherCache();
+            settings.set_string('bmkg-adm4', vil.code);
+            settings.set_string('bmkg-area-label', areaLabel);
+            updateBmkgStatusUi();
+        });
+
+        bmkgAutoBtn.connect('clicked', () => {
+            clearWeatherCache();
+            settings.set_string('bmkg-adm4', '');
+            settings.set_string('bmkg-area-label', '');
+            updateBmkgStatusUi();
+        });
+
+        syncBmkgSection = (visible, forceReload = false) => {
+            bmkgWeatherGroup.set_visible(visible);
+            updateBmkgStatusUi();
+            if (!visible) return;
+            const curCity = (settings.get_string('city-name') || '').trim();
+            if (forceReload || (curCity && loadedCityName !== curCity)) {
+                loadBmkgDistricts();
+            }
+        };
+
+        syncBmkgSection(
+            locationModeRow.selected === 0 && (countryPresets[countryRow.selected]?.code === 'ID')
+        );
 
         // ==========================================
         // 5. GRUP KOREKSI WAKTU SHOLAT (MENIT)

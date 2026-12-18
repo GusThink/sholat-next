@@ -12,286 +12,20 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-const HIJRI_MONTH_NAMES = [
-    '', "Muharram", "Safar", "Rabi'ul Awwal", "Rabi'ul Akhir",
-    "Jumadil Ula", "Jumadil Akhir", "Rajab", "Sya'ban",
-    "Ramadhan", "Syawwal", "Dzulqa'dah", "Dzulhijjah"
-];
+import {I18N, HIJRI_MONTH_NAMES, GREGORIAN_MONTH_NAMES, DAY_NAMES, getLocale} from './lib/i18n.js';
+import {formatCountdownClock, toMinutes, adjustTime} from './lib/time.js';
+import {calculateQibla, calculateDistanceKm, getQiblaFileKey, isValidCoords} from './lib/qibla.js';
+import {
+    getWeatherDescAndIcon,
+    normalizeIndoRegionName,
+    matchBestIndoRegion,
+    extractBmkgSlotTime,
+    pickBmkgForecastSlots,
+    formatWeatherSubline,
+} from './lib/weather.js';
+import {getHijriForDate, getFastingInfo, getHijriMonthRangeString} from './lib/hijri.js';
 
-const GREGORIAN_MONTH_NAMES = [
-    '', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-];
-
-const DAY_NAMES = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', "Jum'at", 'Sabtu'];
-
-const I18N = {
-    id: {
-        code: 'id',
-        prayerNames: {
-            subuh: 'Subuh',
-            terbit: 'Terbit',
-            dhuha: 'Dhuha',
-            dzuhur: 'Dzuhur',
-            jumat: 'Jumat',
-            ashar: 'Ashar',
-            maghrib: 'Maghrib',
-            isya: 'Isya',
-        },
-        cardTitle: 'Prayer',
-        calendarTitle: 'Kalender',
-        next: 'Next',
-        inPrefix: 'in',
-        hours: 'h',
-        minutes: 'min',
-        unitHours: 'jam',
-        unitMinutes: 'menit',
-        loading: 'Memuat...',
-        upcomingBadge: '● berikutnya  ',
-        refreshSchedule: 'Segarkan Jadwal',
-        showTodaySummary: 'Ringkasan Jadwal Hari Ini',
-        switchToNusa: 'Ganti ke Mode Nusa Card',
-        noCityConfig: 'Lokasi belum dikonfigurasi — klik untuk Pengaturan',
-        scheduleFetching: 'Mengambil jadwal sholat...',
-        calendarBtn: 'Kalender ›',
-        prayerBtn: '‹ Jadwal Sholat',
-        todayBtn: 'Hari Ini',
-        moonPhasePrefix: 'Fase:',
-        qiblaPrefix: 'Kiblat',
-        compassDirs: ['U', 'TL', 'T', 'TG', 'S', 'BD', 'B', 'BL'],
-        qiblaTitle: 'Kompas Arah Kiblat',
-        qiblaCardinals: ['U', 'T', 'S', 'B'],
-        qiblaDirsFull: ['Utara', 'Timur Laut', 'Timur', 'Tenggara', 'Selatan', 'Barat Daya', 'Barat', 'Barat Laut'],
-        qiblaBearingLabel: 'Sudut Azimut',
-        qiblaDistanceLabel: "Jarak ke Ka'bah",
-        qiblaCoordsLabel: 'Koordinat',
-        qiblaNorthNote: 'Utara sejati (0°) berada di bagian atas kompas',
-        qiblaNoCoords: 'Koordinat lokasi belum tersedia',
-        hijriSuffix: ' H',
-        notif: {
-            preTitle: 'Pengingat Waktu Sholat',
-            preBody: (name, time) => `10 menit lagi menuju waktu sholat ${name} (${time})`,
-            exactTitle: 'Waktu Sholat',
-            exactBody: (name, time) => `Saatnya sholat ${name} (${time})`,
-            summaryTitle: (city) => `Jadwal Sholat — ${city}`,
-        },
-        gregorianMonths: GREGORIAN_MONTH_NAMES,
-        hijriMonths: HIJRI_MONTH_NAMES,
-        dayNames: DAY_NAMES,
-        dayHeaders: ['A', 'S', 'S', 'R', 'K', 'J', 'S'],
-        fasting: {
-            monday: 'Puasa Sunnah Senin',
-            thursday: 'Puasa Sunnah Kamis',
-            ayyamulBidh: 'Puasa Ayyamul Bidh',
-            ashura: 'Puasa Asyura (10 Muharram)',
-            tasua: "Puasa Tasu'a (9 Muharram)",
-            arafah: 'Puasa Arafah (9 Dzulhijjah)',
-            tarwiyah: 'Puasa Tarwiyah (8 Dzulhijjah)',
-            ramadan: 'Puasa Wajib Ramadhan',
-            syawwal: 'Puasa Sunnah Syawwal',
-            prohibited: 'Diharamkan Puasa',
-        },
-        fastingLegend: {
-            monThu: 'Senin & Kamis',
-            ayyamulBidh: 'Ayyamul Bidh',
-            special: 'Puasa Khusus',
-        },
-        moonPhases: {
-            newMoon: 'Hilal / Bulan Baru (New Moon)',
-            waxingCrescent: 'Bulan Sabit Awal (Waxing)',
-            firstQuarter: 'Bulan Separuh Awal (Kuartil 1)',
-            waxingGibbous: 'Bulan Cembung Awal (Gibbous)',
-            fullMoon: 'Bulan Purnama (Badr)',
-            waningGibbous: 'Bulan Cembung Akhir',
-            lastQuarter: 'Bulan Separuh Akhir (Kuartil 3)',
-            waningCrescent: 'Bulan Sabit Akhir (Waning)',
-        },
-        settings: 'Pengaturan Ekstensi',
-    },
-    en: {
-        code: 'en',
-        prayerNames: {
-            subuh: 'Fajr',
-            terbit: 'Sunrise',
-            dhuha: 'Duha',
-            dzuhur: 'Dhuhr',
-            jumat: "Jumu'ah",
-            ashar: 'Asr',
-            maghrib: 'Maghrib',
-            isya: 'Isha',
-        },
-        cardTitle: 'Prayer',
-        calendarTitle: 'Calendar',
-        next: 'Next',
-        inPrefix: 'in',
-        hours: 'h',
-        minutes: 'min',
-        unitHours: 'h',
-        unitMinutes: 'min',
-        loading: 'Loading...',
-        upcomingBadge: '● next  ',
-        refreshSchedule: 'Refresh Schedule',
-        showTodaySummary: 'Today Schedule Summary',
-        switchToNusa: 'Switch to Nusa Card Mode',
-        noCityConfig: 'Location not configured — click for Settings',
-        scheduleFetching: 'Fetching prayer schedule...',
-        calendarBtn: 'Calendar ›',
-        prayerBtn: '‹ Prayer Times',
-        todayBtn: 'Today',
-        moonPhasePrefix: 'Phase:',
-        qiblaPrefix: 'Qibla',
-        compassDirs: ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'],
-        qiblaTitle: 'Qibla Compass',
-        qiblaCardinals: ['N', 'E', 'S', 'W'],
-        qiblaDirsFull: ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'],
-        qiblaBearingLabel: 'Bearing',
-        qiblaDistanceLabel: 'Distance to Kaaba',
-        qiblaCoordsLabel: 'Coordinates',
-        qiblaNorthNote: 'True North (0°) is at the top of the compass',
-        qiblaNoCoords: 'Location coordinates not yet available',
-        hijriSuffix: ' AH',
-        notif: {
-            preTitle: 'Prayer Time Reminder',
-            preBody: (name, time) => `10 minutes until ${name} prayer (${time})`,
-            exactTitle: 'Prayer Time',
-            exactBody: (name, time) => `It is time for ${name} prayer (${time})`,
-            summaryTitle: (city) => `Prayer Times — ${city}`,
-        },
-        gregorianMonths: [
-            '', 'January', 'February', 'March', 'April', 'May', 'June',
-            'July', 'August', 'September', 'October', 'November', 'December'
-        ],
-        hijriMonths: [
-            '', 'Muharram', 'Safar', "Rabi' al-Awwal", "Rabi' al-Thani",
-            'Jumada al-Ula', 'Jumada al-Akhirah', 'Rajab', "Sha'ban",
-            'Ramadan', 'Shawwal', "Dhu al-Qi'dah", 'Dhu al-Hijjah'
-        ],
-        dayNames: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-        dayHeaders: ['S', 'M', 'T', 'W', 'T', 'F', 'S'],
-        fasting: {
-            monday: 'Monday Sunnah Fast',
-            thursday: 'Thursday Sunnah Fast',
-            ayyamulBidh: 'Ayyamul Bidh Fast',
-            ashura: 'Ashura Fast (10 Muharram)',
-            tasua: "Tasu'a Fast (9 Muharram)",
-            arafah: 'Arafah Fast (9 Dhu al-Hijjah)',
-            tarwiyah: 'Tarwiyah Fast (8 Dhu al-Hijjah)',
-            ramadan: 'Ramadan Obligatory Fast',
-            syawwal: 'Shawwal Sunnah Fast',
-            prohibited: 'Fasting Prohibited',
-        },
-        fastingLegend: {
-            monThu: 'Mon & Thu',
-            ayyamulBidh: 'Ayyamul Bidh',
-            special: 'Special Fast',
-        },
-        moonPhases: {
-            newMoon: 'New Moon',
-            waxingCrescent: 'Waxing Crescent',
-            firstQuarter: 'First Quarter',
-            waxingGibbous: 'Waxing Gibbous',
-            fullMoon: 'Full Moon',
-            waningGibbous: 'Waning Gibbous',
-            lastQuarter: 'Last Quarter',
-            waningCrescent: 'Waning Crescent',
-        },
-        settings: 'Extension Settings',
-    },
-    ar: {
-        code: 'ar',
-        prayerNames: {
-            subuh: 'الفجر',
-            terbit: 'الشروق',
-            dhuha: 'الضحى',
-            dzuhur: 'الظهر',
-            jumat: 'الجمعة',
-            ashar: 'العصر',
-            maghrib: 'المغرب',
-            isya: 'العشاء',
-        },
-        cardTitle: 'مواقيت الصلاة',
-        calendarTitle: 'التقويم',
-        next: 'القادمة',
-        inPrefix: 'خلال',
-        hours: 'س',
-        minutes: 'د',
-        unitHours: 'س',
-        unitMinutes: 'د',
-        loading: 'جارٍ التحميل...',
-        upcomingBadge: '● القادمة  ',
-        refreshSchedule: 'تحديث الجدول',
-        showTodaySummary: 'ملخص مواقيت اليوم',
-        switchToNusa: 'التبديل إلى نمط البطاقة',
-        noCityConfig: 'لم يتم ضبط الموقع — انقر للإعدادات',
-        scheduleFetching: 'جارٍ جلب مواقيت الصلاة...',
-        calendarBtn: '‹ التقويم',
-        prayerBtn: 'مواقيت الصلاة ›',
-        todayBtn: 'اليوم',
-        moonPhasePrefix: 'الطور:',
-        qiblaPrefix: 'القبلة',
-        compassDirs: ['ش', 'ش.ق', 'ق', 'ج.ق', 'ج', 'ج.غ', 'غ', 'ش.غ'],
-        qiblaTitle: 'بوصلة القبلة',
-        qiblaCardinals: ['ش', 'ق', 'ج', 'غ'],
-        qiblaDirsFull: ['الشمال', 'الشمال الشرقي', 'الشرق', 'الجنوب الشرقي', 'الجنوب', 'الجنوب الغربي', 'الغرب', 'الشمال الغربي'],
-        qiblaBearingLabel: 'زاوية الاتجاه',
-        qiblaDistanceLabel: 'المسافة إلى الكعبة',
-        qiblaCoordsLabel: 'الإحداثيات',
-        qiblaNorthNote: 'الشمال الحقيقي (0°) في أعلى البوصلة',
-        qiblaNoCoords: 'إحداثيات الموقع غير متوفرة بعد',
-        hijriSuffix: ' هـ',
-        notif: {
-            preTitle: 'تذكير بوقت الصلاة',
-            preBody: (name, time) => `تبقى ١٠ دقائق على صلاة ${name} (${time})`,
-            exactTitle: 'حان وقت الصلاة',
-            exactBody: (name, time) => `حان الآن موعد صلاة ${name} (${time})`,
-            summaryTitle: (city) => `مواقيت الصلاة — ${city}`,
-        },
-        gregorianMonths: [
-            '', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-            'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
-        ],
-        hijriMonths: [
-            '', 'محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر',
-            'جمادى الأولى', 'جمادى الآخرة', 'رجب', 'شعبان',
-            'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة'
-        ],
-        dayNames: ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'],
-        dayHeaders: ['أ', 'ث', 'ث', 'ر', 'خ', 'ج', 'س'],
-        fasting: {
-            monday: 'صيام سنة الإثنين',
-            thursday: 'صيام سنة الخميس',
-            ayyamulBidh: 'صيام الأيام البيض',
-            ashura: 'صيام عاشوراء (١٠ محرم)',
-            tasua: 'صيام تاسوعاء (٩ محرم)',
-            arafah: 'صيام يوم عرفة (٩ ذو الحجة)',
-            tarwiyah: 'صيام يوم التروية (٨ ذو الحجة)',
-            ramadan: 'صيام شهر رمضان المبارك',
-            syawwal: 'صيام ستة من شوال',
-            prohibited: 'يحرم الصيام',
-        },
-        fastingLegend: {
-            monThu: 'الإثنين والخميس',
-            ayyamulBidh: 'الأيام البيض',
-            special: 'صيام خاص',
-        },
-        moonPhases: {
-            newMoon: 'محاق',
-            waxingCrescent: 'هلال متزايد',
-            firstQuarter: 'تربيع أول',
-            waxingGibbous: 'أحدب متزايد',
-            fullMoon: 'بدر',
-            waningGibbous: 'أحدب متناقص',
-            lastQuarter: 'تربيع أخير',
-            waningCrescent: 'هلال متناقص',
-        },
-        settings: 'إعدادات الإضافة',
-    },
-};
-
-function getLocale(config) {
-    const lang = config ? (config.LANGUAGE || 'id') : 'id';
-    return I18N[lang] || I18N.id;
-}
+const CairoCtx = (typeof globalThis !== 'undefined' && globalThis.__sholatCairo) || Cairo;
 
 class SholatNextButton extends PanelMenu.Button {
     static {
@@ -303,6 +37,10 @@ class SholatNextButton extends PanelMenu.Button {
         this._extension = extension;
         this._settings = settings;
         this._isDestroyed = false;
+        this._configCache = null;
+        this._todayScheduleCache = new Map();
+        this._notifDayKey = null;
+        this._notifDone = new Set();
 
         this._httpSession = new Soup.Session({ timeout: 10 });
         this._cancellable = new Gio.Cancellable();
@@ -320,61 +58,32 @@ class SholatNextButton extends PanelMenu.Button {
         });
 
         this._panelProgress = 0;
-        this._panelUrgent = false;
         this._panelShowDate = false;
         this._lastPanelModeIsDate = null;
         this._panelIsRtl = null;
+        this._panelUrgent = false;
+        this._panelPulseT = 0;
+        this._panelUrgentPhase = 0;
+        this._panelPillLightPhase = 0;
+        this._panelPillLightTimer = null;
+        this._panelDateMode = false;
+        this._lastShownDiffSec = null;
+        this._lastRawDiffSec = null;
+        this._lastTickWallSec = 0;
+        this._displayDiffSec = null;
+        this._lastPanelRgb = null;
+        this._lastRingForegroundKey = null;
 
+        // Lingkaran progres di kiri panel (penanda kemajuan menuju sholat berikutnya).
+        // Tanpa bullet: hitung mundur tampil sebagai jam penuh HH:MM:SS agar tidak terbaca sebagai jam.
         this._ringArea = new St.DrawingArea({
-            width: 16,
-            height: 16,
+            width: 18,
+            height: 18,
             y_align: Clutter.ActorAlign.CENTER,
             reactive: false,
         });
         this._ringArea.connect('repaint', (area) => {
-            const cr = area.get_context();
-            const [w, h] = area.get_surface_size();
-            const cx = w / 2;
-            const cy = h / 2;
-            const r = Math.min(w, h) / 2 - 2.0;
-
-            let fgR = 1.0;
-            let fgG = 1.0;
-            let fgB = 1.0;
-            try {
-                if (this._panelNameLabel) {
-                    const fg = this._panelNameLabel.get_theme_node().get_foreground_color();
-                    fgR = fg.red / 255.0;
-                    fgG = fg.green / 255.0;
-                    fgB = fg.blue / 255.0;
-                }
-            } catch (e) {}
-
-            // Background circular track
-            cr.setLineWidth(2.0);
-            cr.setSourceRGBA(fgR, fgG, fgB, 0.22);
-            cr.arc(cx, cy, r, 0, 2 * Math.PI);
-            cr.stroke();
-
-            // Active progress arc starting from 12 o'clock
-            const prog = Math.max(0.02, Math.min(1.0, this._panelProgress || 0));
-            const startAngle = -Math.PI / 2;
-            const endAngle = startAngle + prog * 2 * Math.PI;
-            cr.setLineCap(Cairo.LineCap.ROUND);
-            cr.setLineWidth(2.2);
-            if (this._panelUrgent) {
-                cr.setSourceRGBA(0.38, 0.68, 1.0, 1.0);
-            } else {
-                cr.setSourceRGBA(fgR * 0.45 + 0.38 * 0.55, fgG * 0.45 + 0.68 * 0.55, fgB * 0.45 + 1.0 * 0.55, 0.95);
-            }
-            cr.arc(cx, cy, r, startAngle, endAngle);
-            cr.stroke();
-
-            if (this._panelUrgent) {
-                cr.setSourceRGBA(0.38, 0.68, 1.0, 0.95);
-                cr.arc(cx, cy, 2.2, 0, 2 * Math.PI);
-                cr.fill();
-            }
+            this._drawPanelRing(area);
         });
 
         this._panelTextBox = new St.BoxLayout({
@@ -397,13 +106,11 @@ class SholatNextButton extends PanelMenu.Button {
             reactive: false,
             visible: false,
         });
-        this._panelSepLabel = new St.Label({
-            text: '•',
-            y_align: Clutter.ActorAlign.CENTER,
-            style_class: 'sholat-panel-sep',
-            reactive: false,
-            visible: false,
-        });
+        // Hitung mundur + pill border. Label dibungkus _panelCountRow (BinLayout) yang berisi
+        // St.DrawingArea (border/latar/glow pill) tepat di belakang teks. Border selalu ada
+        // (tipis & redup) sebagai pemisah jam sholat vs hitung mundur; saat urgent (<= 10 menit)
+        // border/glow berdenyut biru terang. Dilukis Cairo karena CSS border/box-shadow pada
+        // St.Label di top bar panel tidak andal dirender tema.
         this._panelCountLabel = new St.Label({
             text: '',
             y_align: Clutter.ActorAlign.CENTER,
@@ -411,6 +118,16 @@ class SholatNextButton extends PanelMenu.Button {
             reactive: false,
             visible: false,
         });
+        this._panelCountRow = new St.Widget({
+            layout_manager: new Clutter.BinLayout(),
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            reactive: false,
+            visible: false,
+        });
+        this._panelCountRow.add_child(this._panelCountLabel);
+        this._panelPillArea = null;
+        this._panelPillAllocSignalId = null;
 
         this._syncPanelLayoutDirection(initConfig.LANGUAGE === 'ar');
         this.add_child(this._box);
@@ -421,13 +138,24 @@ class SholatNextButton extends PanelMenu.Button {
 
         this._optionsExpanded = false;
         this._activeCardIndex = 0;
-        this._lastCarouselScrollUs = 0;
+        this._lastCarouselNavUs = 0;
+        this._carouselIsRtl = false;
+        this._carouselViewport = null;
+        this._orderedPages = [];
+        this._trackX = 0;
+        this._carouselAnimToken = 0;
+        this._scrollSnapTimer = null;
+        this._lastTickPrayerId = null;
         this._calYear = null;
         this._calMonth = null;
         this._selectedCalDate = null;
         this._prayerCard = null;
         this._calendarCard = null;
         this._qiblaCard = null;
+        this._qiblaCompassArea = null;
+        this._qiblaCompassWobbleDeg = 0;
+        this._qiblaCompassStartUs = 0;
+        this._qiblaCompassTimer = null;
         this._calGridBox = null;
         this._calDetailBox = null;
         this._calDetailDateLabel = null;
@@ -445,11 +173,16 @@ class SholatNextButton extends PanelMenu.Button {
         this._pBar = null;
         this._notified10Min = {};
         this._currentTimerInterval = 30;
+        this._timerToken = 0;
+        this._cardPrayerInfo = null;
         this._cardHeaderDateLabel = null;
         this._countdownLabel = null;
         this._fetchingMonths = new Set();
         this._fetchingHijri = new Set();
         this._fetchingQibla = new Set();
+        this._fetchingWeather = new Set();
+        this._fetchingAdm4 = new Set();
+        this._lastWeatherClickUs = 0;
 
         // Watch GNOME system color-scheme for 'auto' Light/Dark theme
         this._ifaceSettings = null;
@@ -473,11 +206,28 @@ class SholatNextButton extends PanelMenu.Button {
         // Listen for GSettings changes for instant reactive UI updates
         this._settingsChangedId = this._settings.connect('changed', (_s, key) => {
             if (this._isDestroyed) return;
-            const locKeys = ['city-id', 'city-name', 'country', 'country-name', 'calc-method', 'location-mode', 'latitude', 'longitude', 'asr-school'];
+            // Setting berubah: buang cache config & jadwal agar tick berikutnya membaca nilai baru.
+            this._configCache = null;
+            this._todayScheduleCache?.clear();
+            if (key === 'theme-mode' || key === 'language') {
+                this._lastPanelRgb = null;
+                this._lastRingForegroundKey = null;
+            }
+            const locKeys = ['city-id', 'city-name', 'country', 'country-name', 'calc-method', 'location-mode', 'latitude', 'longitude', 'asr-school', 'bmkg-adm4', 'bmkg-area-label'];
             if (locKeys.includes(key)) {
-                this._fetchingMonths?.clear();
                 this._fetchingHijri?.clear();
                 this._fetchingQibla?.clear();
+                this._fetchingWeather?.clear();
+                this._fetchingAdm4?.clear();
+                if (key === 'bmkg-adm4') {
+                    try {
+                        const cfg = this._readConfigFile();
+                        const wFile = GLib.build_filenamev([this._getCacheBase(), `weather-${this._getQiblaFileKey(cfg)}.json`]);
+                        if (GLib.file_test(wFile, GLib.FileTest.EXISTS)) {
+                            Gio.File.new_for_path(wFile).delete(null);
+                        }
+                    } catch (e) {}
+                }
             }
             if (key === 'panel-date-rotation' || key === 'language') {
                 this._panelShowDate = false;
@@ -490,21 +240,297 @@ class SholatNextButton extends PanelMenu.Button {
         // Listen for open state to refresh data and start entrance glide animation
         this._menuOpenChangedId = this.menu.connect('open-state-changed', (menu, isOpen) => {
             if (isOpen) {
-                this._update();
-                this._buildMenu();
+                const info = this._getNextPrayerInfo();
+                this._buildMenu(info);
+                this._update(info);
                 if (this._activeCardIndex === 0) {
                     this._startSunAnimation();
+                } else if (this._activeCardIndex === 2) {
+                    this._startQiblaCompassAnimation();
                 }
             } else {
                 this._stopSunAnimation();
+                this._stopQiblaCompassAnimation();
+                this._cancelScrollSnapTimer();
+                this._cardPrayerInfo = null;
                 this._cardHeaderDateLabel = null;
                 this._countdownLabel = null;
             }
         });
 
-        // Run initial update and schedule periodic ticker
+        // Run initial update; _update() sudah menjadwalkan irama yang tepat (1 detik bila
+        // hitung mundur aktif, 10/30 detik bila belum ada jadwal). Jangan menimpa timer itu
+        // dengan 30 detik — itulah penyebab detik macet sesaat setelah login/boot. Fallback 30
+        // detik hanya dipasang bila belum ada timer sama sekali (mis. jadwal belum ada).
         this._update();
-        this._scheduleTimer(30);
+        if (!this._timeoutId) this._scheduleTimer(30);
+    }
+
+    _getPanelForegroundRgb() {
+        if (this._lastPanelRgb) return this._lastPanelRgb;
+        let r = 0.96, g = 0.96, b = 0.98;
+        try {
+            // Kunci warna teks panel berganti saat tema sistem/menu berubah (bar panel bisa transparan
+            // di atas wallpaper terang), jadi cache divalidasi per paint, bukan hanya saat ganti setting.
+            const label = this._panelNameLabel || this._panelTimeLabel;
+            if (label) {
+                const fg = label.get_theme_node().get_foreground_color();
+                const key = `${fg.red},${fg.green},${fg.blue}`;
+                if (this._lastRingForegroundKey !== key) {
+                    this._lastRingForegroundKey = key;
+                    this._lastPanelRgb = {
+                        r: fg.red / 255.0,
+                        g: fg.green / 255.0,
+                        b: fg.blue / 255.0,
+                    };
+                }
+            }
+        } catch (e) {}
+        if (this._lastPanelRgb) return this._lastPanelRgb;
+        this._lastPanelRgb = { r, g, b };
+        return this._lastPanelRgb;
+    }
+
+    _drawPanelRing(area) {
+        if (!area) return;
+        const cr = area.get_context();
+        const [w, h] = area.get_surface_size();
+        const cx = w / 2;
+        const cy = h / 2;
+        const r = Math.min(w, h) / 2 - 2.0;
+        const fg = this._getPanelForegroundRgb();
+        const prog = Math.max(0.006, Math.min(1.0, this._panelProgress || 0));
+        const startAngle = -Math.PI / 2;
+        const endAngle = startAngle + prog * 2 * Math.PI;
+
+        // Lingkaran latar (jalur penuh, redup)
+        cr.setLineWidth(2.0);
+        cr.setSourceRGBA(fg.r, fg.g, fg.b, 0.22);
+        cr.arc(cx, cy, r, 0, 2 * Math.PI);
+        cr.stroke();
+
+        // Busur progres yang terisi seiring waktu menuju sholat berikutnya
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setLineWidth(2.2);
+        cr.setSourceRGBA(
+            fg.r * 0.45 + 0.38 * 0.55,
+            fg.g * 0.45 + 0.68 * 0.55,
+            fg.b * 0.45 + 1.0 * 0.55,
+            0.95
+        );
+        cr.arc(cx, cy, r, startAngle, endAngle);
+        cr.stroke();
+
+        // 10 menit terakhir: titik berdenyut di pusat lingkaran (selaras dengan border berdenyut)
+        if (this._panelUrgent) {
+            const t = this._panelPulseT || 0;
+            cr.setSourceRGBA(0.38, 0.68, 1.0, 0.45 + 0.55 * t);
+            cr.arc(cx, cy, 2.0 + 0.6 * t, 0, 2 * Math.PI);
+            cr.fill();
+        }
+    }
+
+    // Pill hitung mundur: outline + latar + glow dilukis dengan Cairo pada St.DrawingArea
+    // (_panelPillArea) yang menempati seluruh box label, tepat di bawah teks.
+    // Mode normal (k = 0): border tipis & redup sebagai pemisah jam vs hitung mundur.
+    // Mode urgent (k 0..1, denyut): latar, glow, dan border menguat dan berdenyut terang.
+    _drawPanelPill(area, urgent = false) {
+        if (!area) return;
+        const cr = area.get_context();
+        const [w, h] = area.get_surface_size();
+        if (w < 2 || h < 2) return;
+        const k = urgent ? Math.max(0, Math.min(1, this._panelPulseT || 0)) : 0;
+        const inset = 1.0;
+        const rw = w - inset * 2;
+        const rh = h - inset * 2;
+        const trace = () => {
+            const r = Math.max(0, Math.min(rw, rh) / 2);
+            cr.newSubPath();
+            cr.arc(inset + rw - r, inset + r, r, -Math.PI / 2, Math.PI / 2);
+            cr.arc(inset + r, inset + r, r, Math.PI / 2, 3 * Math.PI / 2);
+            cr.closePath();
+        };
+        cr.setLineJoin(CairoCtx.LineJoin.ROUND);
+        // 1. Latar pill: redup saat normal, menguat saat denyut.
+        cr.setSourceRGBA(0.20, 0.45, 0.80, urgent ? 0.18 + 0.24 * k : 0.06);
+        trace();
+        cr.fill();
+        // 2. Glow luar: tidak ada saat normal, mengembang saat denyut.
+        if (urgent) {
+            cr.setLineWidth(2.0 + 1.6 * k);
+            cr.setSourceRGBA(0.38, 0.68, 1.0, 0.14 + 0.30 * k);
+            trace();
+            cr.stroke();
+        }
+        // 3. Garis border: tipis & redup saat normal, tebal & terang berdenyut saat urgent.
+        if (urgent) {
+            cr.setLineWidth(1.3 + 0.9 * k);
+            cr.setSourceRGBA(0.50, 0.78, 1.0, 0.65 + 0.35 * k);
+        } else {
+            cr.setLineWidth(1.1);
+            cr.setSourceRGBA(0.55, 0.65, 0.80, 0.30);
+        }
+        trace();
+        cr.stroke();
+
+        // 4. Cahaya berjalan mengitari border pill searah jarum jam: garis atas -> busur
+        // kanan -> garis bawah -> busur kiri -> kembali ke atas. Ekor cahaya memudar dan
+        // mengecil, kepalanya paling terang. Bila panel macet, kilau ini ikut berhenti.
+        const phase = ((this._panelPillLightPhase || 0) % 1 + 1) % 1;
+        const pr = Math.max(0, Math.min(rw, rh) / 2);
+        const straight = Math.max(0, rw - 2 * pr);
+        const arcLen = Math.PI * pr;
+        const perimeter = 2 * straight + 2 * arcLen || 1;
+        const pointAt = (dist) => {
+            let s = ((dist % perimeter) + perimeter) % perimeter;
+            if (s <= straight) {
+                return [inset + pr + s, inset];
+            }
+            s -= straight;
+            if (s <= arcLen) {
+                const ang = -Math.PI / 2 + (pr ? s / pr : 0);
+                return [inset + rw - pr + pr * Math.cos(ang), inset + pr + pr * Math.sin(ang)];
+            }
+            s -= arcLen;
+            if (s <= straight) {
+                return [inset + rw - pr - s, inset + rh];
+            }
+            s -= straight;
+            const ang = Math.PI / 2 + (pr ? Math.min(s, arcLen) / pr : 0);
+            return [inset + pr + pr * Math.cos(ang), inset + pr + pr * Math.sin(ang)];
+        };
+        const head = phase * perimeter;
+        const trail = Math.min(perimeter * 0.30, 46);
+        const steps = 32;
+        const points = [];
+        for (let i = 0; i <= steps; i++) {
+            const u = i / steps;
+            const [x, y] = pointAt(head - trail * (1 - u));
+            points.push([x, y, u]);
+        }
+        cr.setLineCap(CairoCtx.LineCap.ROUND);
+        // Glow lebar di belakang inti terang.
+        for (let i = 1; i < points.length; i++) {
+            const [x0, y0] = points[i - 1];
+            const [x1, y1, u] = points[i];
+            cr.setSourceRGBA(0.38, 0.68, 1.0, (urgent ? 0.42 : 0.28) * Math.pow(u, 1.6));
+            cr.setLineWidth((urgent ? 4.6 : 3.8) * (0.45 + 0.55 * u));
+            cr.newSubPath();
+            cr.moveTo(x0, y0);
+            cr.lineTo(x1, y1);
+            cr.stroke();
+        }
+        // Inti cahaya yang meluncur di tengah border.
+        for (let i = 1; i < points.length; i++) {
+            const [x0, y0] = points[i - 1];
+            const [x1, y1, u] = points[i];
+            cr.setSourceRGBA(0.80, 0.92, 1.0, (urgent ? 0.95 : 0.74) * Math.pow(u, 1.9));
+            cr.setLineWidth((urgent ? 2.0 : 1.5) * (0.5 + 0.5 * u));
+            cr.newSubPath();
+            cr.moveTo(x0, y0);
+            cr.lineTo(x1, y1);
+            cr.stroke();
+        }
+    }
+
+    // Animasi cahaya berjalan pada border pill. Hanya aktif selama pill tampil; timer
+    // berhenti otomatis bila pill dihapus/tab panel tidak terlihat/tombol dihancurkan.
+    _startPanelPillLight() {
+        if (this._panelPillLightTimer || this._isDestroyed) return;
+        this._panelPillLightTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 33, () => {
+            // Berhenti saat pill disembunyikan/tidak terpetakan (mis. layar terkunci/blank);
+            // tick berikutnya akan menyalakan lagi setelah panel kembali tampil.
+            if (this._isDestroyed || !this._panelPillArea || !this._panelPillArea.visible
+                || this._panelPillArea.mapped === false) {
+                this._panelPillLightTimer = null;
+                return GLib.SOURCE_REMOVE;
+            }
+            // ~8,0 detik per putaran penuh saat normal, ~5,3 detik saat urgent (30 fps,
+            // 32 segmen cahaya) agar gerakan meluncur lebih pelan dan halus.
+            this._panelPillLightPhase = (this._panelPillLightPhase + (this._panelUrgent ? 0.0062 : 0.0041)) % 1;
+            this._panelPillArea.queue_repaint();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _stopPanelPillLight() {
+        if (this._panelPillLightTimer) {
+            GLib.Source.remove(this._panelPillLightTimer);
+            this._panelPillLightTimer = null;
+        }
+        this._panelPillLightPhase = 0;
+    }
+
+    // Denyut lembut sekali per tick tanpa timer tambahan: jam dihitung sejak awal
+    // jendela 10 menit sehingga ulangannya konstan (~0,6 Hz dengan tick 1 detik).
+    _urgentPulseValue() {
+        const sec = (this._panelUrgentPhase || 0);
+        return 0.5 - 0.5 * Math.cos(2 * Math.PI * sec * 0.6);
+    }
+
+    _applyPanelPill() {
+        const label = this._panelCountLabel;
+        const row = this._panelCountRow;
+        if (!label || !row) return;
+        const urgent = label.style_class === 'sholat-panel-countdown-urgent';
+        // Border selalu tampil (tipis & redup) selama baris hitung mundur terlihat (bukan mode
+        // tanggal/hijriah). Ruang sela kiri-kanan sama untuk kedua mode agar teks tidak bergeser.
+        const showPill = row.visible && !this._panelDateMode;
+        // Saat mode tanggal/hijriah label memakai style_class 'sholat-panel-hijri'; gaya teks
+        // hitung mundur (padding + warna urgent) hanya diterapkan pada label hitung mundur.
+        const isCountdownLabel = label.style_class === 'sholat-panel-countdown'
+            || label.style_class === 'sholat-panel-countdown-urgent';
+        let nextStyle;
+        if (urgent) {
+            this._panelPulseT = this._urgentPulseValue();
+            // Warna & bobot teks inline agar tidak kalah oleh selector top bar tema.
+            nextStyle = isCountdownLabel ? 'padding: 1px 9px; color: #a5d0ff; font-weight: 700;' : '';
+        } else {
+            this._panelPulseT = 0;
+            nextStyle = isCountdownLabel ? 'padding: 1px 9px;' : '';
+        }
+        // Hanya tulis ulang inline style bila berubah agar St tidak mem-parse ulang CSS tiap tick.
+        if (label.style !== nextStyle) label.style = nextStyle;
+        if (showPill) {
+            this._ensurePanelPillArea();
+            this._startPanelPillLight();
+        } else {
+            this._stopPanelPillLight();
+            if (this._panelPillArea) {
+                this._panelPillArea.destroy();
+                this._panelPillArea = null;
+            }
+        }
+        if (this._panelPillArea) {
+            this._panelPillArea.visible = true;
+            this._panelPillArea.queue_repaint();
+        }
+    }
+
+    _ensurePanelPillArea() {
+        if (this._panelPillArea) return;
+        const row = this._panelCountRow;
+        if (!row) return;
+        const area = new St.DrawingArea({
+            x_align: Clutter.ActorAlign.FILL,
+            y_align: Clutter.ActorAlign.FILL,
+            x_expand: true,
+            y_expand: true,
+            reactive: false,
+        });
+        area.connect('repaint', (a) => this._drawPanelPill(a, Boolean(this._panelUrgent)));
+        // Saat ukuran alokasi row berubah (teks hitung mundur ganti lebar, bahasa ganti, dll),
+        // geometri pill ikut disesuaikan dan digambar ulang.
+        if (!this._panelPillAllocSignalId) {
+            this._panelPillAllocSignalId = row.connect('notify::allocation', () => {
+                if (this._panelPillArea) this._panelPillArea.queue_repaint();
+            });
+        }
+        // Diletakkan paling belakang (di bawah teks). Child dibuat saat row sudah terlihat; bila
+        // belum, Clutter akan menandainya tidak terpetakan sampai row tampil.
+        row.insert_child_at_index(area, 0);
+        area.visible = true;
+        this._panelPillArea = area;
     }
 
     _getMoonPhaseInfo(hijriDay, loc = null) {
@@ -668,9 +694,67 @@ class SholatNextButton extends PanelMenu.Button {
         }
     }
 
+    _getQiblaWobbleOffset(progress) {
+        const p = Math.max(0, Math.min(1, progress));
+        if (p <= 0 || p >= 1) return 0;
+        // Damped swing: right, left, right, then settle exactly on the Qibla bearing.
+        return 28 * Math.exp(-3.4 * p) * Math.sin(2 * Math.PI * 1.85 * p);
+    }
+
+    _startQiblaCompassAnimation() {
+        this._stopQiblaCompassAnimation();
+        if (!this._qiblaCompassArea || !this.menu.isOpen) return;
+        this._qiblaCompassStartUs = GLib.get_monotonic_time();
+        const durationUs = 2600 * 1000;
+        this._qiblaCompassWobbleDeg = 0;
+        this._qiblaCompassArea.queue_repaint();
+
+        this._qiblaCompassTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => {
+            if (!this.menu.isOpen || this._activeCardIndex !== 2) {
+                this._qiblaCompassTimer = null;
+                return GLib.SOURCE_REMOVE;
+            }
+            const elapsedUs = GLib.get_monotonic_time() - this._qiblaCompassStartUs;
+            const progress = Math.min(1, elapsedUs / durationUs);
+            this._qiblaCompassWobbleDeg = this._getQiblaWobbleOffset(progress);
+            if (this._qiblaCompassArea && this._qiblaCompassArea.get_stage()) {
+                this._qiblaCompassArea.queue_repaint();
+            }
+            if (progress >= 1) {
+                this._qiblaCompassWobbleDeg = 0;
+                this._qiblaCompassTimer = null;
+                return GLib.SOURCE_REMOVE;
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _stopQiblaCompassAnimation() {
+        if (this._qiblaCompassTimer) {
+            GLib.Source.remove(this._qiblaCompassTimer);
+            this._qiblaCompassTimer = null;
+        }
+        this._qiblaCompassWobbleDeg = 0;
+    }
+
     _onDestroy() {
         this._isDestroyed = true;
         this._stopSunAnimation();
+        this._stopQiblaCompassAnimation();
+        this._stopPanelPillLight();
+        if (this._panelCountRow && this._panelPillAllocSignalId) {
+            try {
+                this._panelCountRow.disconnect(this._panelPillAllocSignalId);
+            } catch (e) {}
+        }
+        this._panelPillAllocSignalId = null;
+        this._configCache = null;
+        this._todayScheduleCache?.clear();
+        this._notifDone?.clear();
+        if (this._scrollSnapTimer) {
+            GLib.Source.remove(this._scrollSnapTimer);
+            this._scrollSnapTimer = null;
+        }
         if (this._timeoutId) {
             GLib.Source.remove(this._timeoutId);
             this._timeoutId = null;
@@ -699,16 +783,25 @@ class SholatNextButton extends PanelMenu.Button {
         this._settings = null;
         this._extension = null;
         this._ringArea = null;
+        this._panelCountRow = null;
+        this._panelPillLightTimer = null;
+        this._panelPillArea = null;
         this._panelTextBox = null;
         this._panelNameLabel = null;
         this._panelTimeLabel = null;
-        this._panelSepLabel = null;
         this._panelCountLabel = null;
+        this._lastPanelRgb = null;
+        this._lastRingForegroundKey = null;
+        this._cardPrayerInfo = null;
         this._cardHeaderDateLabel = null;
         this._countdownLabel = null;
         this._fetchingMonths = null;
         this._fetchingHijri = null;
         this._fetchingQibla = null;
+        this._fetchingWeather = null;
+        this._fetchingAdm4 = null;
+        this._todayScheduleCache = null;
+        this._notifDone = null;
         this._prayerCard = null;
         this._calendarCard = null;
         this._qiblaCard = null;
@@ -721,6 +814,11 @@ class SholatNextButton extends PanelMenu.Button {
         this._calPrayerNameLabels = {};
         this._calMonthTitleLabel = null;
         this._calHijriSubtitleLabel = null;
+        this._carouselViewport = null;
+        this._orderedPages = [];
+        this._qiblaCompassArea = null;
+        this._qiblaCompassTimer = null;
+        this._qiblaCompassWobbleDeg = 0;
         super._onDestroy();
     }
 
@@ -730,15 +828,68 @@ class SholatNextButton extends PanelMenu.Button {
             this._timeoutId = null;
         }
         this._currentTimerInterval = intervalSeconds;
-        this._timeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, intervalSeconds, () => {
-            if (this._isDestroyed) return GLib.SOURCE_REMOVE;
-            this._tick();
-            return GLib.SOURCE_CONTINUE;
-        });
+        if (intervalSeconds === 1) {
+            // Align 1s ticks right past wall-clock second boundary so 00m 01s -> 00m 00s never lags
+            const nowMs = Math.floor(GLib.DateTime.new_now_local().get_microsecond() / 1000);
+            const delayMs = Math.max(50, 1025 - nowMs);
+            const token = ++this._timerToken;
+            this._timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
+                // Hanya source aktif yang boleh memproses tick; bila timer sudah diganti
+                // (_timerToken berubah), source tua diabaikan.
+                if (token !== this._timerToken) return GLib.SOURCE_REMOVE;
+                this._timeoutId = null;
+                if (this._isDestroyed) return GLib.SOURCE_REMOVE;
+                try {
+                    this._tick();
+                } catch (e) {
+                    logError(e, 'sholat-next: _tick gagal');
+                }
+                if (!this._isDestroyed && this._currentTimerInterval === 1 && token === this._timerToken && !this._timeoutId) {
+                    this._scheduleTimer(1);
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        } else {
+            const token = ++this._timerToken;
+            this._timeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, intervalSeconds, () => {
+                if (token !== this._timerToken || this._isDestroyed) return GLib.SOURCE_REMOVE;
+                this._timeoutId = null;
+                try {
+                    this._tick();
+                } catch (e) {
+                    logError(e, 'sholat-next: _tick gagal');
+                }
+                // Bila _tick tidak memasang timer baru (irama 10/30 detik berlanjut), sambung
+                // rantai. Bila _tick sudah menjadwalkan (mis. 1 detik), token berubah -> lewati.
+                if (!this._isDestroyed && token === this._timerToken && !this._timeoutId) {
+                    this._scheduleTimer(this._currentTimerInterval || intervalSeconds);
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        }
     }
 
     _getCacheBase() {
         return GLib.build_filenamev([GLib.get_user_cache_dir(), 'sholat']);
+    }
+
+    _getScheduleCacheBase(config) {
+        const coords = config.LOCATION_MODE === 'coords';
+        const country = config.COUNTRY || 'ID';
+        const school = config.ASR_SCHOOL || 0;
+        const source = coords
+            ? ['coords', config.LATITUDE || 0, config.LONGITUDE || 0, config.CALC_METHOD || 20, school]
+            : country === 'ID'
+                ? ['myquran', Number(config.CITY_ID || '0606')]
+                : ['city', country, config.CITY_NAME || 'Makkah', config.COUNTRY_NAME || 'Saudi Arabia', config.CALC_METHOD || 4, school];
+        const key = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, JSON.stringify(source), -1);
+        return GLib.build_filenamev([this._getCacheBase(), 'schedules', key]);
+    }
+
+    _getHijriCacheBase(config) {
+        return config.LOCATION_MODE !== 'coords' && (config.COUNTRY || 'ID') === 'ID'
+            ? this._getCacheBase()
+            : this._getScheduleCacheBase(config);
     }
 
     _isFridayDate(dateObj = null) {
@@ -758,7 +909,7 @@ class SholatNextButton extends PanelMenu.Button {
         // If daily cache predates dhuha field, check month.json (MyQuran includes dhuha)
         if (!rawDhuha && dateStr) {
             const ym = dateStr.substring(0, 7);
-            const monthPath = GLib.build_filenamev([this._getCacheBase(), ym, 'month.json']);
+            const monthPath = GLib.build_filenamev([this._getScheduleCacheBase(config), ym, 'month.json']);
             if (GLib.file_test(monthPath, GLib.FileTest.EXISTS)) {
                 const [ok, bytes] = GLib.file_get_contents(monthPath);
                 if (ok) {
@@ -803,6 +954,9 @@ class SholatNextButton extends PanelMenu.Button {
 
     _syncPanelLayoutDirection(isRtl) {
         if (!this._box || !this._panelTextBox) return;
+        // Kelas font & susunan anak hanya perlu diubah saat arah bahasa benar-benar berganti.
+        if (this._panelIsRtl === isRtl) return;
+        this._panelIsRtl = isRtl;
 
         if (isRtl) {
             this._box.add_style_class_name('sholat-font-ar');
@@ -810,24 +964,22 @@ class SholatNextButton extends PanelMenu.Button {
             this._box.remove_style_class_name('sholat-font-ar');
         }
 
-        if (this._panelIsRtl === isRtl) return;
-        this._panelIsRtl = isRtl;
-
         this._box.remove_all_children();
         this._panelTextBox.remove_all_children();
 
+        // Susunan logical: [ring] [nama][jam][baris hitung mundur]; pada RTL urutan dibalik.
+        // Baris hitung mundur (_panelCountRow) berisi label + (saat urgent) St.DrawingArea pill),
+        // karena CSS border/box-shadow pada St.Label di top bar tidak andal dirender.
+        const children = isRtl
+            ? [this._panelCountRow, this._panelTimeLabel, this._panelNameLabel]
+            : [this._panelNameLabel, this._panelTimeLabel, this._panelCountRow];
+        for (const child of children) {
+            this._panelTextBox.add_child(child);
+        }
         if (isRtl) {
-            this._panelTextBox.add_child(this._panelCountLabel);
-            this._panelTextBox.add_child(this._panelSepLabel);
-            this._panelTextBox.add_child(this._panelTimeLabel);
-            this._panelTextBox.add_child(this._panelNameLabel);
             this._box.add_child(this._panelTextBox);
             this._box.add_child(this._ringArea);
         } else {
-            this._panelTextBox.add_child(this._panelNameLabel);
-            this._panelTextBox.add_child(this._panelTimeLabel);
-            this._panelTextBox.add_child(this._panelSepLabel);
-            this._panelTextBox.add_child(this._panelCountLabel);
             this._box.add_child(this._ringArea);
             this._box.add_child(this._panelTextBox);
         }
@@ -835,14 +987,16 @@ class SholatNextButton extends PanelMenu.Button {
 
     _getNextPrayerInfo(config = null) {
         const cfg = config || this._readConfigFile();
-        const schedule = this._readTodaySchedule();
         const now = GLib.DateTime.new_now_local();
+        const date = now.format('%Y-%m-%d');
+        const schedule = this._readTodaySchedule(date, cfg);
         const loc = getLocale(cfg);
         const prayerList = this._buildPrayerList(cfg, schedule, loc, now);
 
         const nowSecInDay = now.get_hour() * 3600 + now.get_minute() * 60 + now.get_second();
         let nextIdx = prayerList.findIndex(p => p.minutes * 60 > nowSecInDay);
         let isTomorrowSubuh = false;
+        let hasTomorrowSubuh = false;
         let nextP = null;
         let diffSec = 0;
 
@@ -852,7 +1006,8 @@ class SholatNextButton extends PanelMenu.Button {
             const tomorrow = now.add_days(1);
             const tomorrowYMD = tomorrow ? tomorrow.format('%Y-%m-%d') : null;
             const tomorrowSched = tomorrowYMD ? this._readScheduleForDate(tomorrowYMD, cfg) : null;
-            const subuhRaw = (tomorrowSched && tomorrowSched.subuh) ? tomorrowSched.subuh : (schedule ? schedule.subuh : null);
+            hasTomorrowSubuh = /^\d{2}:\d{2}$/.test(tomorrowSched?.subuh ?? '');
+            const subuhRaw = hasTomorrowSubuh ? tomorrowSched.subuh : schedule?.subuh;
             const subuhTime = subuhRaw ? this._adjustTime(subuhRaw, cfg.KOREKSI_SUBUH || 0) : prayerList[0].time;
             const subuhMin = this._toMinutes(subuhTime);
             nextP = { ...prayerList[0], time: subuhTime, minutes: subuhMin };
@@ -869,7 +1024,51 @@ class SholatNextButton extends PanelMenu.Button {
         const elapsedSec = (nowSecInDay - prevSecInDay + 86400) % 86400;
         const progress = totalSpanSec > 0 ? Math.max(0, Math.min(1, elapsedSec / totalSpanSec)) : 0;
 
-        return { config: cfg, loc, schedule, now, prayerList, nextP, nextIdx, diffSec, isTomorrowSubuh, progress };
+        return { config: cfg, loc, schedule, now, date, prayerList, nextP, nextIdx, diffSec, isTomorrowSubuh, hasTomorrowSubuh, progress };
+    }
+
+    _formatCountdownClock(diffSec) {
+        return formatCountdownClock(diffSec);
+    }
+
+    _formatPanelCountdown(diffSec) {
+        // Panel & kartu memakai hitung mundur HH:MM:SS yang sama.
+        return this._formatCountdownClock(diffSec);
+    }
+
+    _formatCardCountdown({ schedule, loc, diffSec }) {
+        if (!schedule) return '';
+        const clock = this._formatCountdownClock(diffSec);
+        return loc.code === 'id' ? `${clock} lagi` : `${loc.inPrefix} ${clock}`;
+    }
+
+    _isCountdownTicking(diffSec) {
+        return diffSec > 0;
+    }
+
+    _refreshOpenCardCountdown(info, updateHeader = true) {
+        if (!this.menu.isOpen || !this._cardPrayerInfo) return false;
+        const previous = this._cardPrayerInfo;
+        if (previous.date !== info.date || Boolean(previous.schedule) !== Boolean(info.schedule) ||
+            previous.nextP.id !== info.nextP.id || previous.nextP.time !== info.nextP.time) {
+            this._buildMenu(info);
+            return true;
+        }
+        this._cardPrayerInfo = info;
+        this._countdownLabel.set_text(this._formatCardCountdown(info));
+        this._pBar.queue_repaint();
+        if (updateHeader) {
+            const { config, loc, now } = info;
+            const dayName = loc.dayNames[now.get_day_of_week() % 7];
+            const monthName = loc.gregorianMonths[now.get_month()];
+            const month = config.LANGUAGE === 'ar' ? monthName : monthName.substring(0, 3);
+            this._cardHeaderDateLabel.set_text(`${dayName} ${now.get_day_of_month()} ${month} ${now.get_year()}  ${now.format('%H:%M')}`);
+        }
+        return false;
+    }
+
+    _syncOpenPrayerCard(info) {
+        this._refreshOpenCardCountdown(info);
     }
 
     _renderPanelWidget(info, showDate = false) {
@@ -889,14 +1088,24 @@ class SholatNextButton extends PanelMenu.Button {
             if (this._isDestroyed || !this._panelNameLabel) return;
             const isAr = (config.LANGUAGE === 'ar');
             this._syncPanelLayoutDirection(isAr);
+            // Guard text/style: hindari relayout & parse ulang tema untuk nilai yang tidak berubah.
+            const setText = (label, text) => {
+                if (label.text !== text) label.set_text(text);
+            };
+            const setStyleClass = (label, cls) => {
+                if (label.style_class !== cls) label.style_class = cls;
+            };
 
             if (!schedule) {
-                this._panelNameLabel.set_text(loc.loading);
-                this._panelNameLabel.style_class = 'sholat-panel-name';
-                this._panelNameLabel.visible = true;
-                this._panelTimeLabel.visible = false;
-                this._panelSepLabel.visible = false;
-                this._panelCountLabel.visible = false;
+                setText(this._panelNameLabel, loc.loading);
+                setStyleClass(this._panelNameLabel, 'sholat-panel-name');
+                if (!this._panelNameLabel.visible) this._panelNameLabel.visible = true;
+                if (this._panelTimeLabel.visible) this._panelTimeLabel.visible = false;
+                if (this._panelCountRow.visible) this._panelCountRow.visible = false;
+                if (this._panelCountLabel.visible) this._panelCountLabel.visible = false;
+                this._panelDateMode = false;
+                this._panelUrgent = false;
+                this._applyPanelPill();
                 return;
             }
 
@@ -906,43 +1115,42 @@ class SholatNextButton extends PanelMenu.Button {
                 const masehiStr = `${dayName}, ${now.get_day_of_month()} ${mName} ${now.get_year()}`;
                 const hijriStr = this._readHijriDate(config.KOREKSI_HIJRI, config) || '';
 
-                this._panelNameLabel.set_text(masehiStr);
-                this._panelNameLabel.style_class = 'sholat-panel-name';
-                this._panelNameLabel.visible = true;
+                setText(this._panelNameLabel, masehiStr);
+                setStyleClass(this._panelNameLabel, 'sholat-panel-name');
+                if (!this._panelNameLabel.visible) this._panelNameLabel.visible = true;
 
-                this._panelTimeLabel.visible = false;
-                this._panelSepLabel.visible = Boolean(hijriStr);
+                if (this._panelTimeLabel.visible) this._panelTimeLabel.visible = false;
 
-                this._panelCountLabel.set_text(hijriStr);
-                this._panelCountLabel.style_class = 'sholat-panel-hijri';
-                this._panelCountLabel.visible = Boolean(hijriStr);
+                setText(this._panelCountLabel, hijriStr);
+                setStyleClass(this._panelCountLabel, 'sholat-panel-hijri');
+                const showHijri = Boolean(hijriStr);
+                if (this._panelCountLabel.visible !== showHijri) this._panelCountLabel.visible = showHijri;
+                if (this._panelCountRow.visible !== showHijri) this._panelCountRow.visible = showHijri;
+                // Mode tanggal: hijriah di label hitung mundur, tanpa pill/latar.
+                this._panelDateMode = true;
+                this._panelUrgent = false;
             } else {
-                this._panelNameLabel.set_text(nextP.name);
-                this._panelNameLabel.style_class = 'sholat-panel-name';
-                this._panelNameLabel.visible = true;
+                setText(this._panelNameLabel, nextP.name);
+                setStyleClass(this._panelNameLabel, 'sholat-panel-name');
+                if (!this._panelNameLabel.visible) this._panelNameLabel.visible = true;
 
-                this._panelTimeLabel.set_text(nextP.time);
-                this._panelTimeLabel.style_class = 'sholat-panel-time';
-                this._panelTimeLabel.visible = true;
+                setText(this._panelTimeLabel, nextP.time);
+                setStyleClass(this._panelTimeLabel, 'sholat-panel-time');
+                if (!this._panelTimeLabel.visible) this._panelTimeLabel.visible = true;
 
-                this._panelSepLabel.visible = true;
-
-                if (isUrgent) {
-                    const m = Math.floor(diffSec / 60);
-                    const s = diffSec % 60;
-                    this._panelCountLabel.set_text(`${m}m ${String(s).padStart(2, '0')}s`);
-                    this._panelCountLabel.style_class = 'sholat-panel-countdown-urgent';
-                } else {
-                    const jam = Math.floor(diffSec / 3600);
-                    const menit = Math.floor((diffSec % 3600) / 60);
-                    const cStr = jam > 0
-                        ? `${jam} ${loc.unitHours} ${menit} ${loc.unitMinutes}`
-                        : `${menit} ${loc.unitMinutes}`;
-                    this._panelCountLabel.set_text(cStr);
-                    this._panelCountLabel.style_class = 'sholat-panel-countdown';
-                }
-                this._panelCountLabel.visible = true;
+                setText(this._panelCountLabel, this._formatPanelCountdown(diffSec));
+                setStyleClass(
+                    this._panelCountLabel,
+                    isUrgent ? 'sholat-panel-countdown-urgent' : 'sholat-panel-countdown'
+                );
+                if (!this._panelCountLabel.visible) this._panelCountLabel.visible = true;
+                if (!this._panelCountRow.visible) this._panelCountRow.visible = true;
+                this._panelDateMode = false;
+                // Jangan reset fase denyut di sini: _tick sudah memajukannya; hanya reset bila keluar jendela.
+                if (!isUrgent) this._panelUrgentPhase = 0;
+                this._panelUrgent = isUrgent;
             }
+            this._applyPanelPill();
         };
 
         const modeChanged = (this._lastPanelModeIsDate !== null && this._lastPanelModeIsDate !== actuallyShowDate);
@@ -971,84 +1179,82 @@ class SholatNextButton extends PanelMenu.Button {
 
     _tick() {
         const info = this._getNextPrayerInfo();
-        const { config, loc, schedule, nextP, diffSec, now } = info;
-        const isUrgent = !!(schedule && diffSec <= 600 && diffSec > 0 && nextP.id !== 'terbit');
+        const { config, schedule, nextP } = info;
+        const prayerChanged = Boolean(this._lastTickPrayerId && nextP && this._lastTickPrayerId !== nextP.id);
+        this._lastTickPrayerId = nextP ? nextP.id : null;
 
-        if (isUrgent) {
-            // Within 10-minute window: Switch to 1-second dynamic countdown (pause date rotation)
-            this._panelShowDate = false;
+        // Jaminan anti-"macet": bila sumber sisa tersendat (nilai mentahnya sama dengan tick
+        // sebelumnya), sisa yang ditampilkan tetap maju 1 detik per tick. Begitu sumber maju lagi
+        // layar langsung kembali sinkron, dan pengetatan tetap di sini saja agar _tick berikutnya
+        // tetap terpanggil tiap 1 detik.
+        const wallSec = Math.floor(Date.now() / 1000);
+        const rawDiff = info.diffSec;
+        let diffSec = rawDiff;
+        const sourceFrozen = this._lastRawDiffSec !== null && rawDiff === this._lastRawDiffSec && rawDiff > 1;
+        if (sourceFrozen) {
+            const prev = this._displayDiffSec ?? this._lastShownDiffSec ?? rawDiff;
+            this._displayDiffSec = Math.max(1, prev - 1);
+            diffSec = this._displayDiffSec;
+        } else {
+            this._displayDiffSec = rawDiff;
+        }
+        this._lastTickWallSec = wallSec;
+        this._lastRawDiffSec = rawDiff;
+        if (diffSec !== rawDiff) info.diffSec = diffSec;
+        this._lastShownDiffSec = diffSec;
+
+        const isTicking = !!(schedule && this._isCountdownTicking(diffSec));
+
+        if (isTicking) {
+            // Sisa > 0: hitung mundur HH:MM:SS berdetak per detik; rotasi tanggal dijeda.
+            // Bila irama masih 10/30 detik (mis. timer bawaan setelah boot), langsung ganti 1 dtk.
             if (this._currentTimerInterval !== 1) {
                 this._scheduleTimer(1);
-                return;
             }
-
-            const m = Math.floor(diffSec / 60);
-            const s = diffSec % 60;
-            const sPad = String(s).padStart(2, '0');
-
-            // 1. Update top bar panel widget (1s countdown + urgent highlight pill + ring)
-            this._renderPanelWidget(info, false);
-
-            // 2. Update countdown label inside card if open
-            if (this._countdownLabel) {
-                this._countdownLabel.set_text(`${loc.inPrefix} ${m}m ${sPad}s`);
-            }
-
-            // 3. Update header date/time label if open
-            if (this._cardHeaderDateLabel) {
-                const dayName = loc.dayNames[now.get_day_of_week() % 7];
-                const mName = (config.LANGUAGE === 'ar') ? loc.gregorianMonths[now.get_month()] : loc.gregorianMonths[now.get_month()].substring(0, 3);
-                const masehiStr = `${dayName} ${now.get_day_of_month()} ${mName} ${now.get_year()}`;
-                const timeStr = now.format('%H:%M');
-                this._cardHeaderDateLabel.set_text(`${masehiStr}  ${timeStr}`);
-            }
-
-            // 4. Trigger 10-minute pre-notification
-            this._checkNotifications(info);
-        } else if (diffSec <= 0 || diffSec > 86350) {
-            // Exact prayer time reached or passed
-            this._notified10Min = {};
             this._panelShowDate = false;
-            const targetInterval = config.PANEL_DATE_ROTATION ? 10 : 30;
-            if (this._currentTimerInterval !== targetInterval) {
-                this._scheduleTimer(targetInterval);
-                return;
-            }
-            this._update();
-        } else {
-            // Normal interval: 10s if rotating date, else 30s
-            if (config.PANEL_DATE_ROTATION) {
-                this._panelShowDate = !this._panelShowDate;
-                if (this._currentTimerInterval !== 10) {
-                    this._scheduleTimer(10);
-                    return;
-                }
+            // Fase denyut hanya maju di jendela 10 menit agar denyutan tidak melompat saat masuk.
+            const inUrgentWindow = diffSec <= 600 && nextP && nextP.id !== 'terbit';
+            if (inUrgentWindow) {
+                this._panelUrgentPhase = (this._panelUrgentPhase || 0) + 1;
             } else {
-                this._panelShowDate = false;
-                if (this._currentTimerInterval !== 30) {
-                    this._scheduleTimer(30);
-                    return;
-                }
+                this._panelUrgentPhase = 0;
             }
-            this._update();
+            try {
+                this._renderPanelWidget(info, false);
+                this._syncOpenPrayerCard(info);
+                this._checkNotifications(info);
+            } catch (e) {
+                logError(e, 'sholat-next: render hitung mundur gagal');
+            }
+        } else {
+            // Tepat adzan (sisa 0): kembali ke irama 10/30 detik dan rotasi tanggal.
+            if (this._currentTimerInterval === 1) {
+                this._scheduleTimer(config.PANEL_DATE_ROTATION ? 10 : 30);
+            }
+            // Exact prayer rollover or normal 10s/30s cadence: ALWAYS update immediately (no early return)
+            if (prayerChanged || !config.PANEL_DATE_ROTATION) {
+                this._panelShowDate = false;
+            } else {
+                this._panelShowDate = !this._panelShowDate;
+            }
+            if (prayerChanged) {
+                this._notified10Min = {};
+            }
+
+            this._update(info);
+
+            if (prayerChanged && this.menu.isOpen && !this._cardPrayerInfo) {
+                this._buildMenu(info);
+            }
         }
     }
 
     _toMinutes(timeStr) {
-        if (!timeStr || timeStr === '--:--') return 0;
-        const [h, m] = timeStr.split(':').map(Number);
-        return (isNaN(h) || isNaN(m)) ? 0 : h * 60 + m;
+        return toMinutes(timeStr);
     }
 
     _adjustTime(timeStr, minutes) {
-        if (!timeStr || !minutes) return timeStr;
-        const [h, m] = timeStr.split(':').map(Number);
-        if (isNaN(h) || isNaN(m)) return timeStr;
-        let total = h * 60 + m + minutes;
-        total = (total + 1440) % 1440;
-        const nh = String(Math.floor(total / 60)).padStart(2, '0');
-        const nm = String(total % 60).padStart(2, '0');
-        return `${nh}:${nm}`;
+        return adjustTime(timeStr, minutes);
     }
 
     _playChime() {
@@ -1068,58 +1274,88 @@ class SholatNextButton extends PanelMenu.Button {
     }
 
     _checkNotifications(info) {
-        const { config, loc, schedule, now, prayerList, nextP, diffSec, isTomorrowSubuh } = info;
+        const { config, loc, schedule, now, prayerList, nextP, diffSec, hasTomorrowSubuh } = info;
         if (!schedule) return;
 
         const cacheBase = this._getCacheBase();
         const notifDir = GLib.build_filenamev([cacheBase, 'notified']);
-        GLib.mkdir_with_parents(notifDir, 0o755);
-
         const todayYMD = now.format('%Y-%m-%d');
+
+        // Reset cache memori saat ganti hari agar ukurannya tetap kecil sepanjang uptime.
+        if (this._notifDayKey !== todayYMD) {
+            this._notifDayKey = todayYMD;
+            this._notifDone = new Set();
+        }
+        if (!this._notifDone) this._notifDone = new Set();
+        const done = this._notifDone;
+        let dirReady = false;
+
+        const checkFlag = (key) => {
+            if (done.has(key)) return true;
+            if (GLib.file_test(GLib.build_filenamev([notifDir, key]), GLib.FileTest.EXISTS)) {
+                done.add(key);
+                return true;
+            }
+            return false;
+        };
+        const writeFlag = (key) => {
+            if (!dirReady) {
+                GLib.mkdir_with_parents(notifDir, 0o755);
+                dirReady = true;
+            }
+            GLib.file_set_contents(GLib.build_filenamev([notifDir, key]), '1');
+            done.add(key);
+        };
+
         const nowSecInDay = now.get_hour() * 3600 + now.get_minute() * 60 + now.get_second();
         const enabled = config.NOTIF_ENABLED !== false;
         const chimeEnabled = config.CHIME_ENABLED !== false;
         let shouldPlayChime = false;
 
-        // 1. Check today's 5 fardhu prayers
+        // 1. Pengingat 10 menit sebelum & tepat saat 5 sholat fardhu.
+        // Pemeriksaan flag (stat file) hanya dilakukan di jendela waktu yang relevan
+        // (10 menit sebelum / 20 menit sesudah), dan hasilnya di-cache di Set memori.
         for (const p of prayerList) {
             if (!p.isFardhu || !p.time || p.time === '--:--') continue;
             const pSec = p.minutes * 60;
             const diffToPrayer = pSec - nowSecInDay;
             const elapsedSincePrayer = nowSecInDay - pSec;
 
-            const flagPre = GLib.build_filenamev([notifDir, `${todayYMD}-${p.id}-10min`]);
-            const flagExact = GLib.build_filenamev([notifDir, `${todayYMD}-${p.id}`]);
-
-            if (diffToPrayer <= 600 && diffToPrayer > 0 && !GLib.file_test(flagPre, GLib.FileTest.EXISTS)) {
-                if (enabled) {
-                    Main.notify(loc.notif.preTitle, loc.notif.preBody(p.name, p.time));
-                    if (chimeEnabled) shouldPlayChime = true;
+            if (diffToPrayer <= 600 && diffToPrayer > 0) {
+                const key = `${todayYMD}-${p.id}-10min`;
+                if (!checkFlag(key)) {
+                    if (enabled) {
+                        Main.notify(loc.notif.preTitle, loc.notif.preBody(p.name, p.time));
+                        if (chimeEnabled) shouldPlayChime = true;
+                    }
+                    writeFlag(key);
                 }
-                GLib.file_set_contents(flagPre, '1');
             }
 
-            if (elapsedSincePrayer >= 0 && !GLib.file_test(flagExact, GLib.FileTest.EXISTS)) {
-                if (enabled && elapsedSincePrayer <= 1200) {
-                    Main.notify(loc.notif.exactTitle, loc.notif.exactBody(p.name, p.time));
-                    if (chimeEnabled) shouldPlayChime = true;
+            if (elapsedSincePrayer >= 0 && elapsedSincePrayer <= 1200) {
+                const key = `${todayYMD}-${p.id}`;
+                if (!checkFlag(key)) {
+                    if (enabled) {
+                        Main.notify(loc.notif.exactTitle, loc.notif.exactBody(p.name, p.time));
+                        if (chimeEnabled) shouldPlayChime = true;
+                    }
+                    writeFlag(key);
                 }
-                GLib.file_set_contents(flagExact, '1');
             }
         }
 
-        // 2. Check tomorrow's Subuh 10-min pre-notification (near midnight)
-        if (isTomorrowSubuh && diffSec <= 600 && diffSec > 0) {
+        // 2. Pengingat 10 menit sebelum Subuh keesokan hari (dekat tengah malam).
+        if (hasTomorrowSubuh && diffSec <= 600 && diffSec > 0) {
             const tomorrow = now.add_days(1);
             const tomorrowYMD = tomorrow ? tomorrow.format('%Y-%m-%d') : null;
             if (tomorrowYMD) {
-                const flagTomorrowPre = GLib.build_filenamev([notifDir, `${tomorrowYMD}-subuh-10min`]);
-                if (!GLib.file_test(flagTomorrowPre, GLib.FileTest.EXISTS)) {
+                const key = `${tomorrowYMD}-subuh-10min`;
+                if (!checkFlag(key)) {
                     if (enabled) {
                         Main.notify(loc.notif.preTitle, loc.notif.preBody(nextP.name, nextP.time));
                         if (chimeEnabled) shouldPlayChime = true;
                     }
-                    GLib.file_set_contents(flagTomorrowPre, '1');
+                    writeFlag(key);
                 }
             }
         }
@@ -1166,19 +1402,23 @@ class SholatNextButton extends PanelMenu.Button {
         }
     }
 
-    _update() {
+    _update(info = null) {
         if (this._isDestroyed) return;
 
-        const info = this._getNextPrayerInfo();
+        info ??= this._getNextPrayerInfo();
         const { config, loc, schedule, now, nextP, diffSec } = info;
+        if (!this._lastTickPrayerId && nextP) {
+            this._lastTickPrayerId = nextP.id;
+        }
         const year = now.get_year();
         const month = now.get_month();
-        const ymd = now.format('%Y-%m-%d');
+        const ymd = info.date;
 
         // 1. Ensure current month schedule is cached (fetch via Soup if missing)
         if (!schedule) {
             this._fetchMonthScheduleAsync(year, month, config);
             this._renderPanelWidget(info, false);
+            this._syncOpenPrayerCard(info);
             return;
         }
 
@@ -1189,7 +1429,7 @@ class SholatNextButton extends PanelMenu.Button {
                 const nmYear = nextMonthDate.get_year();
                 const nmMonth = nextMonthDate.get_month();
                 const nmYM = `${nmYear}-${String(nmMonth).padStart(2, '0')}`;
-                const nmMonthFile = GLib.build_filenamev([this._getCacheBase(), nmYM, 'month.json']);
+                const nmMonthFile = GLib.build_filenamev([this._getScheduleCacheBase(config), nmYM, 'month.json']);
                 if (!GLib.file_test(nmMonthFile, GLib.FileTest.EXISTS)) {
                     this._fetchMonthScheduleAsync(nmYear, nmMonth, config);
                 }
@@ -1197,7 +1437,7 @@ class SholatNextButton extends PanelMenu.Button {
         }
 
         // 2. Ensure Hijri cache for Indonesia
-        if ((config.COUNTRY || 'ID') === 'ID') {
+        if (config.LOCATION_MODE !== 'coords' && (config.COUNTRY || 'ID') === 'ID') {
             const offset = config.KOREKSI_HIJRI || 0;
             const hijriCache = GLib.build_filenamev([this._getCacheBase(), 'hijri', `${ymd}-${offset}.json`]);
             if (!GLib.file_test(hijriCache, GLib.FileTest.EXISTS)) {
@@ -1209,15 +1449,17 @@ class SholatNextButton extends PanelMenu.Button {
         this._checkNotifications(info);
 
         // 4. Sync timer cadence & update top panel widget
-        const isUrgent = !!(diffSec <= 600 && diffSec > 0 && nextP.id !== 'terbit');
-        const desiredInterval = isUrgent ? 1 : (config.PANEL_DATE_ROTATION ? 10 : 30);
-        if (this._currentTimerInterval !== desiredInterval) {
+        // Sisa > 0 -> debung 1 detik (detik hitung mundur selalu berdetak); sisa 0 -> irama 10/30.
+        const desiredInterval = (diffSec > 0) ? 1 : (config.PANEL_DATE_ROTATION ? 10 : 30);
+        if (this._currentTimerInterval !== desiredInterval || !this._timeoutId) {
             this._scheduleTimer(desiredInterval);
         }
         this._renderPanelWidget(info, this._panelShowDate);
 
-        if (!this.menu.isOpen) {
-            this._buildMenu();
+        if (this.menu.isOpen) {
+            this._syncOpenPrayerCard(info);
+        } else {
+            this._buildMenu(info);
         }
     }
 
@@ -1279,6 +1521,9 @@ class SholatNextButton extends PanelMenu.Button {
                 DISPLAY_MODE: 'nusa',
                 THEME_MODE: 'dark',
                 PANEL_DATE_ROTATION: true,
+                WEATHER_ENABLED: true,
+                BMKG_ADM4: '',
+                BMKG_AREA_LABEL: '',
                 LOCATION_MODE: 'city',
                 LATITUDE: 0.0,
                 LONGITUDE: 0.0,
@@ -1295,7 +1540,8 @@ class SholatNextButton extends PanelMenu.Button {
                 CHIME_ENABLED: true,
             };
         }
-        return {
+        if (this._configCache) return this._configCache;
+        const cfg = {
             CITY_ID: s.get_string('city-id'),
             CITY_NAME: s.get_string('city-name'),
             COUNTRY: s.get_string('country'),
@@ -1305,6 +1551,9 @@ class SholatNextButton extends PanelMenu.Button {
             DISPLAY_MODE: s.get_string('display-mode'),
             THEME_MODE: s.get_string('theme-mode'),
             PANEL_DATE_ROTATION: s.get_boolean('panel-date-rotation'),
+            WEATHER_ENABLED: s.get_boolean('weather-enabled'),
+            BMKG_ADM4: s.get_string('bmkg-adm4'),
+            BMKG_AREA_LABEL: s.get_string('bmkg-area-label'),
             LOCATION_MODE: s.get_string('location-mode'),
             LATITUDE: s.get_double('latitude'),
             LONGITUDE: s.get_double('longitude'),
@@ -1320,6 +1569,8 @@ class SholatNextButton extends PanelMenu.Button {
             NOTIF_ENABLED: s.get_boolean('notif-enabled'),
             CHIME_ENABLED: s.get_boolean('chime-enabled'),
         };
+        this._configCache = cfg;
+        return cfg;
     }
 
     _saveDisplayMode(newMode) {
@@ -1328,24 +1579,46 @@ class SholatNextButton extends PanelMenu.Button {
         }
     }
 
-    _readTodaySchedule() {
-        const now = GLib.DateTime.new_now_local();
-        const ym = now.format('%Y-%m');
-        const ymd = now.format('%Y-%m-%d');
-        const cachePath = GLib.build_filenamev([this._getCacheBase(), ym, `${ymd}.json`]);
+    _readTodaySchedule(ymd, config) {
+        if (!ymd) return null;
+        const cacheBase = this._getScheduleCacheBase(config);
+        const cacheKey = `${cacheBase}|${ymd}`;
+        if (!this._todayScheduleCache) this._todayScheduleCache = new Map();
+        if (this._todayScheduleCache.has(cacheKey)) {
+            return this._todayScheduleCache.get(cacheKey);
+        }
+
+        let result = null;
+        const ym = ymd.slice(0, 7);
+        const cachePath = GLib.build_filenamev([cacheBase, ym, `${ymd}.json`]);
 
         if (GLib.file_test(cachePath, GLib.FileTest.EXISTS)) {
             const [ok, bytes] = GLib.file_get_contents(cachePath);
             if (ok) {
                 try {
                     const str = new TextDecoder().decode(bytes);
-                    return JSON.parse(str);
+                    result = JSON.parse(str);
                 } catch (e) {
-                    return null;
                 }
             }
         }
-        return null;
+        // Legacy month files identify MyQuran cities; standalone day files do not.
+        if (result === null && config.LOCATION_MODE !== 'coords' && (config.COUNTRY || 'ID') === 'ID') {
+            const monthPath = GLib.build_filenamev([this._getCacheBase(), ym, 'month.json']);
+            if (GLib.file_test(monthPath, GLib.FileTest.EXISTS)) {
+                const [ok, bytes] = GLib.file_get_contents(monthPath);
+                if (ok) {
+                    try {
+                        const data = JSON.parse(new TextDecoder().decode(bytes))?.data;
+                        if (Number(data?.id) === Number(config.CITY_ID || '0606')) {
+                            result = data.jadwal?.find(item => item.date === ymd) ?? null;
+                        }
+                    } catch (e) {}
+                }
+            }
+        }
+        this._todayScheduleCache.set(cacheKey, result);
+        return result;
     }
 
     _readHijriDate(offsetDays = 0, config = null) {
@@ -1353,7 +1626,7 @@ class SholatNextButton extends PanelMenu.Button {
         const loc = getLocale(cfg);
         const now = GLib.DateTime.new_now_local();
         const ymd = now.format('%Y-%m-%d');
-        const cacheBase = this._getCacheBase();
+        const cacheBase = this._getHijriCacheBase(cfg);
         const offsetPath = GLib.build_filenamev([cacheBase, 'hijri', `${ymd}-${offsetDays}.json`]);
         const defaultPath = GLib.build_filenamev([cacheBase, 'hijri', `${ymd}.json`]);
         const targetPath = GLib.file_test(offsetPath, GLib.FileTest.EXISTS) ? offsetPath : defaultPath;
@@ -1441,47 +1714,19 @@ class SholatNextButton extends PanelMenu.Button {
     }
 
     _calculateQibla(latDeg, lonDeg) {
-        const KAABA_LAT = 21.422487 * Math.PI / 180;
-        const KAABA_LON = 39.826206 * Math.PI / 180;
-        const lat1 = latDeg * Math.PI / 180;
-        const lon1 = lonDeg * Math.PI / 180;
-        const dLon = KAABA_LON - lon1;
-        const y = Math.sin(dLon) * Math.cos(KAABA_LAT);
-        const x = Math.cos(lat1) * Math.sin(KAABA_LAT) - Math.sin(lat1) * Math.cos(KAABA_LAT) * Math.cos(dLon);
-        let bearing = Math.atan2(y, x) * 180 / Math.PI;
-        bearing = (bearing + 360) % 360;
-        return Math.round(bearing);
+        return calculateQibla(latDeg, lonDeg);
     }
 
     _calculateDistanceKm(latDeg, lonDeg) {
-        const R = 6371;
-        const KAABA_LAT = 21.422487 * Math.PI / 180;
-        const KAABA_LON = 39.826206 * Math.PI / 180;
-        const lat1 = latDeg * Math.PI / 180;
-        const lon1 = lonDeg * Math.PI / 180;
-        const dLat = KAABA_LAT - lat1;
-        const dLon = KAABA_LON - lon1;
-        const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(KAABA_LAT) * Math.sin(dLon / 2) ** 2;
-        return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+        return calculateDistanceKm(latDeg, lonDeg);
     }
 
     _getQiblaFileKey(config) {
-        if ((config.LOCATION_MODE || 'city') === 'coords') {
-            return `coords-${Number(config.LATITUDE).toFixed(3)}-${Number(config.LONGITUDE).toFixed(3)}`;
-        }
-        const safeCity = (config.CITY_NAME || 'city').replace(/[^a-zA-Z0-9_-]/g, '_');
-        return `${config.COUNTRY || 'ID'}-${config.CITY_ID || '0'}-${safeCity}`;
+        return getQiblaFileKey(config);
     }
 
     _isValidCoords(lat, lon) {
-        if (typeof lat !== 'number' || typeof lon !== 'number' || isNaN(lat) || isNaN(lon)) {
-            return false;
-        }
-        // Reject Aladhan v1 placeholder meta coordinates (8.8888888, 7.7777777)
-        if (Math.abs(lat - 8.8888888) < 0.005 && Math.abs(lon - 7.7777777) < 0.005) {
-            return false;
-        }
-        return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+        return isValidCoords(lat, lon);
     }
 
     _saveQiblaCoords(config, lat, lon) {
@@ -1517,7 +1762,7 @@ class SholatNextButton extends PanelMenu.Button {
             // Fallback: check current month.json if Aladhan already cached valid meta coordinates
             if (lat === null || lon === null) {
                 const ym = GLib.DateTime.new_now_local().format('%Y-%m');
-                const monthPath = GLib.build_filenamev([this._getCacheBase(), ym, 'month.json']);
+                const monthPath = GLib.build_filenamev([this._getScheduleCacheBase(config), ym, 'month.json']);
                 if (GLib.file_test(monthPath, GLib.FileTest.EXISTS)) {
                     const [ok, bytes] = GLib.file_get_contents(monthPath);
                     if (ok) {
@@ -1605,6 +1850,318 @@ class SholatNextButton extends PanelMenu.Button {
     }
 
     // ========================================================
+    // WEATHER MODULE (BMKG OFFICIAL + OPEN-METEO FALLBACK)
+    // ========================================================
+    _normalizeIndoRegionName(str) {
+        return normalizeIndoRegionName(str);
+    }
+
+    _matchBestIndoRegion(items, targetName, preferType = null) {
+        return matchBestIndoRegion(items, targetName, preferType);
+    }
+
+    _getWeatherDescAndIcon(raw, lang, now) {
+        return getWeatherDescAndIcon(raw, lang, now);
+    }
+
+    _extractBmkgSlotTime(slot) {
+        return extractBmkgSlotTime(slot);
+    }
+
+    _pickBmkgForecastSlots(parsed) {
+        return pickBmkgForecastSlots(parsed);
+    }
+
+    _formatWeatherSubline(weatherInfo, isRtl = false) {
+        return formatWeatherSubline(weatherInfo, isRtl);
+    }
+
+    _saveWeatherData(key, payload) {
+        const cacheBase = this._getCacheBase();
+        GLib.mkdir_with_parents(cacheBase, 0o755);
+        const wFile = GLib.build_filenamev([cacheBase, `weather-${key}.json`]);
+        GLib.file_set_contents(wFile, JSON.stringify(payload));
+        if (!this.menu.isOpen || this._activeCardIndex === 0) {
+            this._buildMenu();
+        }
+    }
+
+    _fetchOpenMeteoWeatherAsync(config, key, lat, lon) {
+        if (this._isDestroyed || !this._isValidCoords(lat, lon)) {
+            this._fetchingWeather?.delete(key);
+            return;
+        }
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,is_day&timezone=auto`;
+        this._httpGetJson(
+            url,
+            (parsed) => {
+                this._fetchingWeather?.delete(key);
+                const cur = parsed?.current;
+                if (cur && typeof cur.temperature_2m === 'number') {
+                    this._saveWeatherData(key, {
+                        fetchedAt: Math.floor(Date.now() / 1000),
+                        source: 'Open-Meteo',
+                        temp: Math.round(cur.temperature_2m),
+                        humidity: typeof cur.relative_humidity_2m === 'number' ? Math.round(cur.relative_humidity_2m) : null,
+                        windKmh: typeof cur.wind_speed_10m === 'number' ? Math.round(cur.wind_speed_10m) : null,
+                        wmoCode: cur.weather_code ?? 0,
+                        isDay: cur.is_day !== 0,
+                    });
+                }
+            },
+            () => {
+                this._fetchingWeather?.delete(key);
+            }
+        );
+    }
+
+    _fetchBmkgWeatherByAdm4(adm4, config, key) {
+        const url = `https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${encodeURIComponent(adm4)}`;
+        this._httpGetJson(
+            url,
+            (parsed) => {
+                this._fetchingWeather?.delete(key);
+                const picked = this._pickBmkgForecastSlots(parsed);
+                const slot = picked?.current;
+                const next = picked?.next;
+                if (slot && slot.t !== undefined) {
+                    const lokasi = parsed?.data?.[0]?.lokasi || parsed?.lokasi || {};
+                    const areaName = lokasi.desa || config.BMKG_AREA_LABEL || '';
+                    this._saveWeatherData(key, {
+                        fetchedAt: Math.floor(Date.now() / 1000),
+                        source: 'BMKG',
+                        adm4,
+                        isManual: Boolean((config.BMKG_ADM4 || '').trim()),
+                        areaName,
+                        slotTimeStr: this._extractBmkgSlotTime(slot),
+                        temp: Math.round(Number(slot.t)),
+                        humidity: slot.hu !== undefined ? Math.round(Number(slot.hu)) : null,
+                        windKmh: slot.ws !== undefined ? Math.round(Number(slot.ws)) : null,
+                        bmkgCode: Number(slot.weather ?? 1),
+                        descId: slot.weather_desc || '',
+                        descEn: slot.weather_desc_en || '',
+                        nextSlot: (next && next.t !== undefined) ? {
+                            source: 'BMKG',
+                            timeStr: this._extractBmkgSlotTime(next),
+                            temp: Math.round(Number(next.t)),
+                            bmkgCode: Number(next.weather ?? 1),
+                            descId: next.weather_desc || '',
+                            descEn: next.weather_desc_en || '',
+                        } : null,
+                    });
+                } else {
+                    this._fallbackWeatherToOpenMeteo(config, key);
+                }
+            },
+            () => {
+                this._fetchingWeather?.delete(key);
+                this._fallbackWeatherToOpenMeteo(config, key);
+            }
+        );
+    }
+
+    _fallbackWeatherToOpenMeteo(config, key) {
+        const qInfo = this._getQiblaInfo(config, getLocale(config));
+        if (qInfo && this._isValidCoords(qInfo.lat, qInfo.lon)) {
+            this._fetchOpenMeteoWeatherAsync(config, key, qInfo.lat, qInfo.lon);
+        }
+    }
+
+    _resolveIndonesiaAdm4Async(config, key) {
+        if (this._isDestroyed) return;
+        if (!this._fetchingAdm4) this._fetchingAdm4 = new Set();
+        if (this._fetchingAdm4.has(key)) return;
+        this._fetchingAdm4.add(key);
+
+        const finishFail = () => {
+            this._fetchingAdm4?.delete(key);
+            this._fetchingWeather?.delete(key);
+            this._fallbackWeatherToOpenMeteo(config, key);
+        };
+
+        const rawCity = config.CITY_NAME || '';
+        const cityClean = rawCity.replace(/^(KAB\.|KOTA)\s+/i, '').trim();
+        if (!cityClean) {
+            finishFail();
+            return;
+        }
+        const preferType = /^KOTA\b/i.test(rawCity) ? 'kota' : (/^KAB\./i.test(rawCity) ? 'kab' : null);
+        const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(`${cityClean}, Indonesia`)}&format=json&addressdetails=1&accept-language=id&limit=1`;
+
+        this._httpGetJson(
+            nomUrl,
+            (nomParsed) => {
+                const first = Array.isArray(nomParsed) ? nomParsed[0] : null;
+                const stateName = first?.address?.state || first?.address?.region || '';
+                if (first && first.lat !== undefined && first.lon !== undefined) {
+                    const lat = parseFloat(first.lat);
+                    const lon = parseFloat(first.lon);
+                    if (this._isValidCoords(lat, lon)) {
+                        this._saveQiblaCoords(config, lat, lon);
+                    }
+                }
+                if (!stateName) {
+                    finishFail();
+                    return;
+                }
+
+                this._httpGetJson(
+                    'https://wilayah.id/api/provinces.json',
+                    (provParsed) => {
+                        const prov = this._matchBestIndoRegion(provParsed?.data, stateName);
+                        if (!prov?.code) {
+                            finishFail();
+                            return;
+                        }
+                        this._httpGetJson(
+                            `https://wilayah.id/api/regencies/${prov.code}.json`,
+                            (regParsed) => {
+                                const reg = this._matchBestIndoRegion(regParsed?.data, rawCity, preferType);
+                                if (!reg?.code) {
+                                    finishFail();
+                                    return;
+                                }
+                                this._httpGetJson(
+                                    `https://wilayah.id/api/districts/${reg.code}.json`,
+                                    (distParsed) => {
+                                        const districts = distParsed?.data;
+                                        if (!Array.isArray(districts) || districts.length === 0) {
+                                            finishFail();
+                                            return;
+                                        }
+                                        const dist = this._matchBestIndoRegion(districts, cityClean) || districts[0];
+                                        this._httpGetJson(
+                                            `https://wilayah.id/api/villages/${dist.code}.json`,
+                                            (vilParsed) => {
+                                                this._fetchingAdm4?.delete(key);
+                                                const village = Array.isArray(vilParsed?.data) ? vilParsed.data[0] : null;
+                                                if (!village?.code) {
+                                                    finishFail();
+                                                    return;
+                                                }
+                                                const cacheBase = this._getCacheBase();
+                                                GLib.mkdir_with_parents(cacheBase, 0o755);
+                                                const admFile = GLib.build_filenamev([cacheBase, `weather-adm4-${key}.json`]);
+                                                GLib.file_set_contents(admFile, JSON.stringify({
+                                                    adm4: village.code,
+                                                    regency: reg.name,
+                                                    district: dist.name,
+                                                    village: village.name,
+                                                }));
+                                                this._fetchBmkgWeatherByAdm4(village.code, config, key);
+                                            },
+                                            finishFail
+                                        );
+                                    },
+                                    finishFail
+                                );
+                            },
+                            finishFail
+                        );
+                    },
+                    finishFail
+                );
+            },
+            finishFail,
+            { 'User-Agent': 'SholatNextGnomeExtension/2.0 (https://github.com/GusThink/sholat-next)' }
+        );
+    }
+
+    _fetchWeatherAsync(config, force = false) {
+        if (this._isDestroyed || config.WEATHER_ENABLED === false) return;
+        if (!this._fetchingWeather) this._fetchingWeather = new Set();
+        const key = this._getQiblaFileKey(config);
+        if (!force && this._fetchingWeather.has(key)) return;
+        this._fetchingWeather.add(key);
+
+        const isCoords = ((config.LOCATION_MODE || 'city') === 'coords');
+        const isIndoCity = (!isCoords && (config.COUNTRY || 'ID') === 'ID');
+
+        if (isIndoCity) {
+            const manualAdm4 = (config.BMKG_ADM4 || '').trim();
+            if (manualAdm4) {
+                this._fetchBmkgWeatherByAdm4(manualAdm4, config, key);
+                return;
+            }
+            const admFile = GLib.build_filenamev([this._getCacheBase(), `weather-adm4-${key}.json`]);
+            if (GLib.file_test(admFile, GLib.FileTest.EXISTS)) {
+                const [ok, bytes] = GLib.file_get_contents(admFile);
+                if (ok) {
+                    try {
+                        const parsed = JSON.parse(new TextDecoder().decode(bytes));
+                        if (parsed && parsed.adm4) {
+                            this._fetchBmkgWeatherByAdm4(parsed.adm4, config, key);
+                            return;
+                        }
+                    } catch (e) {}
+                }
+            }
+            this._resolveIndonesiaAdm4Async(config, key);
+            return;
+        }
+
+        // International cities or Coordinates mode -> Open-Meteo
+        if (isCoords) {
+            this._fetchOpenMeteoWeatherAsync(config, key, config.LATITUDE, config.LONGITUDE);
+        } else {
+            const qInfo = this._getQiblaInfo(config, getLocale(config));
+            if (qInfo && this._isValidCoords(qInfo.lat, qInfo.lon)) {
+                this._fetchOpenMeteoWeatherAsync(config, key, qInfo.lat, qInfo.lon);
+            } else {
+                this._fetchingWeather?.delete(key);
+            }
+        }
+    }
+
+    _getWeatherInfo(config, loc, now) {
+        if (config.WEATHER_ENABLED === false) return null;
+        const key = this._getQiblaFileKey(config);
+        const wFile = GLib.build_filenamev([this._getCacheBase(), `weather-${key}.json`]);
+        const nowEpoch = Math.floor(Date.now() / 1000);
+
+        if (GLib.file_test(wFile, GLib.FileTest.EXISTS)) {
+            const [ok, bytes] = GLib.file_get_contents(wFile);
+            if (ok) {
+                try {
+                    const raw = JSON.parse(new TextDecoder().decode(bytes));
+                    const expectedAdm4 = (config.BMKG_ADM4 || '').trim();
+                    const adm4Mismatch = Boolean(expectedAdm4 ? (raw.adm4 !== expectedAdm4) : raw.isManual);
+                    const missingMeta = (raw.source === 'BMKG' && !raw.slotTimeStr);
+                    const ageSec = nowEpoch - (raw.fetchedAt || 0);
+                    if (adm4Mismatch || missingMeta || ageSec >= 2700) {
+                        this._fetchWeatherAsync(config, adm4Mismatch);
+                    }
+                    if (!adm4Mismatch && ageSec < 21600 && raw.temp !== undefined) {
+                        const lang = config.LANGUAGE || 'id';
+                        const { desc, iconName } = this._getWeatherDescAndIcon(raw, lang, now);
+                        const nextDesc = raw.nextSlot
+                            ? this._getWeatherDescAndIcon(raw.nextSlot, lang, now).desc
+                            : '';
+                        return {
+                            temp: raw.temp,
+                            humidity: raw.humidity,
+                            windKmh: raw.windKmh,
+                            desc,
+                            iconName,
+                            source: raw.source || 'BMKG',
+                            areaName: raw.areaName || (config.BMKG_AREA_LABEL || '').split(',')[0].trim() || '',
+                            slotTimeStr: raw.slotTimeStr || '',
+                            nextSlot: raw.nextSlot ? {
+                                timeStr: raw.nextSlot.timeStr || '',
+                                temp: raw.nextSlot.temp,
+                                desc: nextDesc,
+                            } : null,
+                        };
+                    }
+                } catch (e) {}
+            }
+        }
+
+        this._fetchWeatherAsync(config);
+        return null;
+    }
+
+    // ========================================================
     // NUSA CARD BUILDER
     // ========================================================
     _getCardContainerStyleClass(isLight, isRtl) {
@@ -1614,17 +2171,20 @@ class SholatNextButton extends PanelMenu.Button {
         return classes.join(' ');
     }
 
-    _createNusaCard(config, schedule, hijri, now) {
+    _createNusaCard(info, hijri) {
+        const { config, loc, schedule, now, prayerList, nextP } = info;
+        const nextIdx = info.isTomorrowSubuh || !schedule ? -1 : info.nextIdx;
+        this._cardPrayerInfo = info;
         const isLight = this._isLightTheme(config);
         const isRtl = (config.LANGUAGE === 'ar');
 
         const cardBox = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
-            style_class: this._getCardContainerStyleClass(isLight, isRtl),
-            x_expand: true,
+            style_class: 'nusa-card-page',
+            width: 458,
+            y_align: Clutter.ActorAlign.CENTER,
         });
 
-        const loc = getLocale(config);
         const dayName = loc.dayNames[now.get_day_of_week() % 7];
         const mName = isRtl ? loc.gregorianMonths[now.get_month()] : loc.gregorianMonths[now.get_month()].substring(0, 3);
         const masehiStr = `${dayName} ${now.get_day_of_month()} ${mName} ${now.get_year()}`;
@@ -1738,6 +2298,68 @@ class SholatNextButton extends PanelMenu.Button {
         });
         this._cardHeaderDateLabel = dateLabel;
 
+        const weatherInfo = this._getWeatherInfo(config, loc, now);
+        let weatherBtn = null;
+        if (weatherInfo) {
+            weatherBtn = new St.Button({
+                style_class: 'nusa-weather-btn',
+                x_align: isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END,
+                can_focus: true,
+                reactive: true,
+                track_hover: true,
+            });
+            weatherBtn.connect('clicked', () => {
+                const nowUs = GLib.get_monotonic_time();
+                if (nowUs - (this._lastWeatherClickUs || 0) >= 15000000) {
+                    this._lastWeatherClickUs = nowUs;
+                    this._fetchWeatherAsync(config, true);
+                }
+            });
+
+            const weatherInner = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const wIcon = new St.Icon({
+                icon_name: weatherInfo.iconName,
+                icon_size: 13,
+                style_class: 'nusa-weather-icon',
+                style: isRtl ? 'margin-left: 5px;' : 'margin-right: 5px;',
+            });
+            const humPart = (weatherInfo.humidity !== null && weatherInfo.humidity !== undefined)
+                ? ` · ${weatherInfo.humidity}%`
+                : '';
+            const wText = new St.Label({
+                text: `${weatherInfo.temp}°C · ${weatherInfo.desc}${humPart}`,
+                style_class: 'nusa-weather-text',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const wSrc = new St.Label({
+                text: weatherInfo.source,
+                style_class: 'nusa-weather-src',
+                y_align: Clutter.ActorAlign.CENTER,
+                style: isRtl ? 'margin-left: 0; margin-right: 5px;' : 'margin-left: 5px; margin-right: 0;',
+            });
+
+            if (isRtl) {
+                weatherInner.add_child(wSrc);
+                weatherInner.add_child(wText);
+                weatherInner.add_child(wIcon);
+            } else {
+                weatherInner.add_child(wIcon);
+                weatherInner.add_child(wText);
+                weatherInner.add_child(wSrc);
+            }
+            weatherBtn.set_child(weatherInner);
+        }
+
+        const weatherSubText = this._formatWeatherSubline(weatherInfo, isRtl);
+        const weatherSubLabel = weatherSubText ? new St.Label({
+            text: weatherSubText,
+            style_class: 'nusa-weather-sub',
+            x_align: isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END,
+        }) : null;
+
         const calSwitchBtn = new St.Button({
             label: loc.calendarBtn,
             style_class: 'card-nav-btn',
@@ -1773,6 +2395,8 @@ class SholatNextButton extends PanelMenu.Button {
             headerBtnRow.add_child(calSwitchBtn);
             rightHeaderBox.add_child(headerBtnRow);
             rightHeaderBox.add_child(dateLabel);
+            if (weatherBtn) rightHeaderBox.add_child(weatherBtn);
+            if (weatherSubLabel) rightHeaderBox.add_child(weatherSubLabel);
             headerRow.add_child(rightHeaderBox);
             headerRow.add_child(titleBox);
         } else {
@@ -1780,44 +2404,13 @@ class SholatNextButton extends PanelMenu.Button {
             headerBtnRow.add_child(gearBtn);
             rightHeaderBox.add_child(headerBtnRow);
             rightHeaderBox.add_child(dateLabel);
+            if (weatherBtn) rightHeaderBox.add_child(weatherBtn);
+            if (weatherSubLabel) rightHeaderBox.add_child(weatherSubLabel);
             headerRow.add_child(titleBox);
             headerRow.add_child(rightHeaderBox);
         }
 
         cardBox.add_child(headerRow);
-
-        // Prayer data list: 6 prayer markers (Subuh, Terbit, Dzuhur/Jumat, Ashar, Maghrib, Isya)
-        const prayerList = this._buildPrayerList(config, schedule, loc, now);
-
-        const nowSecInDay = now.get_hour() * 3600 + now.get_minute() * 60 + now.get_second();
-
-        let nextIdx = prayerList.findIndex(p => p.minutes * 60 > nowSecInDay);
-        if (nextIdx === -1) nextIdx = 0;
-        const prevIdx = (nextIdx - 1 + prayerList.length) % prayerList.length;
-
-        const nextP = prayerList[nextIdx];
-        const prevP = prayerList[prevIdx];
-
-        const targetSecInDay = nextP.minutes * 60;
-        const prevSecInDay = prevP.minutes * 60;
-
-        let totalSpanSec = (targetSecInDay - prevSecInDay + 86400) % 86400;
-        let elapsedSec = (nowSecInDay - prevSecInDay + 86400) % 86400;
-        let progress = totalSpanSec > 0 ? (elapsedSec / totalSpanSec) : 0;
-        progress = Math.max(0, Math.min(1, progress));
-
-        let diffSec = (targetSecInDay - nowSecInDay + 86400) % 86400;
-        let countdownStr;
-        if (diffSec <= 600 && diffSec > 0 && nextP.id !== 'terbit') {
-            const m = Math.floor(diffSec / 60);
-            const s = diffSec % 60;
-            const sPad = String(s).padStart(2, '0');
-            countdownStr = `${loc.inPrefix} ${m}m ${sPad}s`;
-        } else {
-            const diffH = Math.floor(diffSec / 3600);
-            const diffM = Math.floor((diffSec % 3600) / 60);
-            countdownStr = diffH > 0 ? `${loc.inPrefix} ${diffH} ${loc.hours} ${diffM} ${loc.minutes}` : `${loc.inPrefix} ${diffM} ${loc.minutes}`;
-        }
 
         // 2. Middle Row: Left Col | Divider | Right Col
         const middleRow = new St.BoxLayout({
@@ -1842,22 +2435,27 @@ class SholatNextButton extends PanelMenu.Button {
         leftCol.add_child(nextSub);
 
         const nextName = new St.Label({
-            text: nextP.name,
+            text: schedule ? nextP.name : loc.loading,
             style_class: 'nusa-next-name',
             x_align: isRtl ? Clutter.ActorAlign.END : Clutter.ActorAlign.START,
         });
         leftCol.add_child(nextName);
 
+        const stackCountdown = loc.code === 'id';
+        let timeText = schedule ? nextP.time : '';
+        if (timeText && !stackCountdown) {
+            timeText = isRtl ? ` ${timeText}` : `${timeText} `;
+        }
         const timeCountBox = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
+            orientation: stackCountdown ? Clutter.Orientation.VERTICAL : Clutter.Orientation.HORIZONTAL,
             x_align: isRtl ? Clutter.ActorAlign.END : Clutter.ActorAlign.START,
         });
         const timeLab = new St.Label({
-            text: isRtl ? ` ${nextP.time}` : `${nextP.time} `,
+            text: timeText,
             style_class: 'nusa-next-time',
         });
         const countLab = new St.Label({
-            text: countdownStr,
+            text: this._formatCardCountdown(info),
             style_class: 'nusa-next-countdown',
         });
         this._countdownLabel = countLab;
@@ -1893,8 +2491,9 @@ class SholatNextButton extends PanelMenu.Button {
             cr.fill();
 
             // Progress Fill with smooth entrance glide
+            if (!schedule) return;
             const animP = (this._animProgress !== undefined ? this._animProgress : 1.0);
-            const curProg = progress * animP;
+            const curProg = (this._cardPrayerInfo?.progress ?? 0) * animP;
             const fillW = Math.max(radius * 2, w * curProg);
             const pGrad = isRtl ? new Cairo.LinearGradient(w, 0, 0, 0) : new Cairo.LinearGradient(0, 0, w, 0);
             pGrad.addColorStopRGBA(0.0, 0.40, 0.78, 1.0, 1.0);
@@ -1959,6 +2558,7 @@ class SholatNextButton extends PanelMenu.Button {
             width: arcWidth,
             height: arcHeight,
             x_expand: true,
+            opacity: schedule ? 255 : 0,
         });
 
         const sX = 0.04;
@@ -2020,7 +2620,6 @@ class SholatNextButton extends PanelMenu.Button {
 
             // Mirror X coordinate automatically in RTL so sun rises on the right (East) and sets on the left (West)
             const getX = (nx) => isRtl ? (endX - nx * (endX - startX)) : (startX + nx * (endX - startX));
-
             // Natural celestial sine arc ("garis ufuk pada umumnya")
             const getY = (nx) => {
                 if (nx <= sX || nx >= eX) return baseY;
@@ -2235,7 +2834,7 @@ class SholatNextButton extends PanelMenu.Button {
                 style_class: isNext ? 'nusa-prayer-col-active' : 'nusa-prayer-col-name',
             });
             const tLab = new St.Label({
-                text: p.time,
+                text: schedule ? p.time : '--:--',
                 style_class: isNext ? 'nusa-prayer-col-active-time' : 'nusa-prayer-col-time',
             });
             col.add_child(nLab);
@@ -2256,14 +2855,18 @@ class SholatNextButton extends PanelMenu.Button {
 
         cardBox.add_child(middleRow);
 
-        // 3. Footer: Hijri Date & Moon Phase Icon + Name
-        if (hijri) {
-            const footerRow = new St.BoxLayout({
-                orientation: Clutter.Orientation.HORIZONTAL,
-                style: 'margin-top: 12px;',
-                y_align: Clutter.ActorAlign.CENTER,
-            });
+        // 3. Footer: Hijri Date & Moon Phase Icon + Carousel Navigation
+        const footerRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style: 'margin-top: 12px;',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
 
+        const dotsBox = this._createCarouselDots(0, isRtl);
+        dotsBox.x_align = isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END;
+        dotsBox.x_expand = true;
+
+        if (hijri) {
             // Miniature Moon Phase Drawing (22x22)
             const moonIconArea = new St.DrawingArea({
                 width: 22,
@@ -2295,9 +2898,6 @@ class SholatNextButton extends PanelMenu.Button {
             hBox.add_child(hLab);
             hBox.add_child(phaseLab);
 
-            const dotsBox = this._createCarouselDots(0, isRtl);
-            dotsBox.x_align = isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END;
-            dotsBox.x_expand = true;
             if (isRtl) {
                 footerRow.add_child(dotsBox);
                 footerRow.add_child(hBox);
@@ -2307,9 +2907,11 @@ class SholatNextButton extends PanelMenu.Button {
                 footerRow.add_child(hBox);
                 footerRow.add_child(dotsBox);
             }
-
-            cardBox.add_child(footerRow);
+        } else {
+            footerRow.add_child(dotsBox);
         }
+
+        cardBox.add_child(footerRow);
 
         return cardBox;
     }
@@ -2318,11 +2920,25 @@ class SholatNextButton extends PanelMenu.Button {
     // CAROUSEL, COMPASS & CALENDAR METHODS
     // ========================================================
     _createCarouselDots(activeIdx, isRtl) {
-        const dotsBox = new St.BoxLayout({
+        const navBox = new St.BoxLayout({
             orientation: Clutter.Orientation.HORIZONTAL,
             y_align: Clutter.ActorAlign.CENTER,
             style_class: 'card-nav-dots',
         });
+
+        const leftBtn = new St.Button({
+            label: '‹',
+            style_class: 'card-arrow-btn',
+            y_align: Clutter.ActorAlign.CENTER,
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+        });
+        leftBtn.connect('clicked', () => {
+            const target = isRtl ? (activeIdx + 1) % 3 : (activeIdx + 2) % 3;
+            this._setCardIndex(target, -1);
+        });
+        navBox.add_child(leftBtn);
 
         const indices = isRtl ? [2, 1, 0] : [0, 1, 2];
         for (const i of indices) {
@@ -2339,9 +2955,24 @@ class SholatNextButton extends PanelMenu.Button {
             btn.connect('clicked', () => {
                 this._setCardIndex(i);
             });
-            dotsBox.add_child(btn);
+            navBox.add_child(btn);
         }
-        return dotsBox;
+
+        const rightBtn = new St.Button({
+            label: '›',
+            style_class: 'card-arrow-btn',
+            y_align: Clutter.ActorAlign.CENTER,
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+        });
+        rightBtn.connect('clicked', () => {
+            const target = isRtl ? (activeIdx + 2) % 3 : (activeIdx + 1) % 3;
+            this._setCardIndex(target, 1);
+        });
+        navBox.add_child(rightBtn);
+
+        return navBox;
     }
 
     _drawMiniQiblaCompass(cr, w, h, deg, isLight) {
@@ -2398,7 +3029,7 @@ class SholatNextButton extends PanelMenu.Button {
         cr.fill();
     }
 
-    _drawFullQiblaCompass(cr, w, h, deg, isLight) {
+    _drawFullQiblaCompass(cr, w, h, deg, isLight, needleOffsetDeg = 0) {
         const cx = w / 2;
         const cy = h / 2;
         const outerR = Math.min(w, h) / 2 - 8;
@@ -2520,9 +3151,10 @@ class SholatNextButton extends PanelMenu.Button {
         cr.rectangle(kx - ks / 2 + 0.5, ky - ks / 2 + 2.0, ks - 1.0, 1.6);
         cr.fill();
 
-        // 8. Main sleek compass needle
-        const cos = Math.cos(rad);
-        const sin = Math.sin(rad);
+        // 8. Main sleek compass needle (animated wobble around the true bearing)
+        const needleRad = rad + (needleOffsetDeg * Math.PI / 180);
+        const cos = Math.cos(needleRad);
+        const sin = Math.sin(needleRad);
         const px = -sin;
         const py = cos;
         const tipLen = outerR * 0.50;
@@ -2569,11 +3201,13 @@ class SholatNextButton extends PanelMenu.Button {
         const isRtl = (config.LANGUAGE === 'ar');
         const loc = getLocale(config);
         const qiblaInfo = this._getQiblaInfo(config, loc);
+        this._qiblaCompassArea = null;
 
         const cardBox = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
-            style_class: this._getCardContainerStyleClass(isLight, isRtl),
-            x_expand: true,
+            style_class: 'nusa-card-page',
+            width: 458,
+            y_align: Clutter.ActorAlign.CENTER,
         });
 
         // 1. Top Carousel Navigation Row
@@ -2685,8 +3319,9 @@ class SholatNextButton extends PanelMenu.Button {
         compassArea.connect('repaint', (area) => {
             const cr = area.get_context();
             const [w, h] = area.get_surface_size();
-            this._drawFullQiblaCompass(cr, w, h, qiblaInfo.deg, isLight);
+            this._drawFullQiblaCompass(cr, w, h, qiblaInfo.deg, isLight, this._qiblaCompassWobbleDeg);
         });
+        this._qiblaCompassArea = compassArea;
         dialStack.add_child(compassArea);
 
         // North / South labels overlay
@@ -2824,14 +3459,175 @@ class SholatNextButton extends PanelMenu.Button {
         return cardBox;
     }
 
-    _createCardCarousel(config, schedule, hijri, now) {
-        const carouselBox = new St.BoxLayout({
+    _getPageWidth() {
+        const w = this._carouselViewport ? this._carouselViewport.get_width() : 0;
+        return (w > 120 && w <= 470) ? w : 458;
+    }
+
+    _getPageStride() {
+        return this._getPageWidth() + 32;
+    }
+
+    _getVisualIndex(cardIdx) {
+        return this._carouselIsRtl ? (2 - cardIdx) : cardIdx;
+    }
+
+    _getCardFromVisual(visIdx) {
+        return this._carouselIsRtl ? (2 - visIdx) : visIdx;
+    }
+
+    _cancelScrollSnapTimer() {
+        if (this._scrollSnapTimer) {
+            GLib.Source.remove(this._scrollSnapTimer);
+            this._scrollSnapTimer = null;
+        }
+    }
+
+    _getCurrentTrackX() {
+        if (this._orderedPages && this._orderedPages[0]) {
+            return this._orderedPages[0].translation_x;
+        }
+        return this._trackX || 0;
+    }
+
+    _stopTrackTransitions() {
+        if (!this._orderedPages) return;
+        this._orderedPages.forEach(page => {
+            if (page) page.remove_all_transitions();
+        });
+    }
+
+    _setTrackX(trackX) {
+        this._trackX = trackX;
+        if (!this._orderedPages) return;
+        const w = this._getPageWidth();
+        const stride = this._getPageStride();
+        this._orderedPages.forEach((page, visIdx) => {
+            if (!page) return;
+            page.remove_all_transitions();
+            const px = trackX + visIdx * stride;
+            page.translation_x = px;
+            // Show only pages intersecting the visible viewport
+            page.opacity = (px < w && (px + w) > 0) ? 255 : 0;
+        });
+    }
+
+    _applyTrackDragOffset(dragStartX, dx) {
+        if (!this._orderedPages || this._orderedPages.length === 0) return;
+        const stride = this._getPageStride();
+        const minX = -2 * stride;
+        let nextX = dragStartX + dx;
+        if (nextX > 0) {
+            nextX *= 0.25;
+        } else if (nextX < minX) {
+            nextX = minX + (nextX - minX) * 0.25;
+        }
+        this._setTrackX(nextX);
+    }
+
+    _snapTrackToVisualIndex(targetVis, durationMs = 280) {
+        if (!this._orderedPages || this._orderedPages.length === 0) return;
+        const clampedVis = Math.max(0, Math.min(2, targetVis));
+        const targetIdx = this._getCardFromVisual(clampedVis);
+        const w = this._getPageWidth();
+        const stride = this._getPageStride();
+        const targetX = -clampedVis * stride;
+        const token = ++this._carouselAnimToken;
+
+        this._activeCardIndex = targetIdx;
+        this._trackX = targetX;
+
+        this._orderedPages.forEach((page, visIdx) => {
+            if (!page) return;
+            const startPx = page.translation_x;
+            const endPx = targetX + visIdx * stride;
+            const isMovingThroughView = (startPx < w && (startPx + w) > 0) || (endPx < w && (endPx + w) > 0);
+            page.remove_all_transitions();
+            page.opacity = isMovingThroughView ? 255 : 0;
+            page.ease({
+                translation_x: endPx,
+                duration: durationMs,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onComplete: () => {
+                    if (this._carouselAnimToken === token) {
+                        page.opacity = (visIdx === clampedVis) ? 255 : 0;
+                    }
+                },
+            });
+        });
+
+        if (targetIdx === 0) {
+            this._startSunAnimation();
+        } else {
+            this._stopSunAnimation();
+        }
+        if (targetIdx === 2) {
+            this._startQiblaCompassAnimation();
+        } else {
+            this._stopQiblaCompassAnimation();
+        }
+    }
+
+    _finishTrackDrag(startCardIdx, dx, vxPxPerMs = 0) {
+        if (!this._orderedPages || this._orderedPages.length === 0) return;
+        const stride = this._getPageStride();
+        const startVis = this._getVisualIndex(startCardIdx);
+        const curPos = Math.max(0, Math.min(2, -this._getCurrentTrackX() / stride));
+
+        const isFlick = Math.abs(dx) >= 48 && Math.abs(vxPxPerMs) >= 0.45 && ((dx < 0) === (vxPxPerMs < 0));
+        let targetVis;
+        if (isFlick) {
+            targetVis = Math.max(0, Math.min(2, startVis + (dx < 0 ? 1 : -1)));
+        } else {
+            targetVis = Math.max(0, Math.min(2, Math.round(curPos)));
+        }
+
+        this._snapTrackToVisualIndex(targetVis, 280);
+    }
+
+    _stepCarousel(step) {
+        const nowUs = GLib.get_monotonic_time();
+        if (nowUs - (this._lastCarouselNavUs || 0) < 220000) {
+            return false;
+        }
+        this._lastCarouselNavUs = nowUs;
+        const nextIdx = (this._activeCardIndex + step + 3) % 3;
+        this._setCardIndex(nextIdx);
+        return true;
+    }
+
+    _createCardCarousel(info, hijri) {
+        const { config, now } = info;
+        const isLight = this._isLightTheme(config);
+        const isRtl = (config.LANGUAGE === 'ar');
+        this._carouselIsRtl = isRtl;
+
+        // Static outer card keeps border-radius and box-shadow completely smooth and unclipped
+        const carouselShell = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
-            x_expand: true,
+            style_class: this._getCardContainerStyleClass(isLight, isRtl),
             reactive: true,
         });
 
-        this._prayerCard = this._createNusaCard(config, schedule, hijri, now);
+        const CARD_PAGE_WIDTH = 458;
+        const CARD_STRIDE = CARD_PAGE_WIDTH + 32;
+        const viewportClip = new St.Widget({
+            layout_manager: new Clutter.BinLayout(),
+            style_class: 'nusa-card-viewport',
+            clip_to_allocation: true,
+            width: CARD_PAGE_WIDTH,
+        });
+        viewportClip.connect('notify::allocation', () => {
+            const box = viewportClip.get_allocation_box();
+            const allocW = box ? box.get_width() : 0;
+            const allocH = box ? box.get_height() : 0;
+            if (allocW > 0 && allocH > 0) {
+                viewportClip.set_clip(0, 0, allocW, allocH);
+            }
+        });
+        this._carouselViewport = viewportClip;
+
+        this._prayerCard = this._createNusaCard(info, hijri);
         this._calendarCard = this._createCalendarCard(config, now);
         this._qiblaCard = this._createQiblaCard(config);
 
@@ -2839,151 +3635,220 @@ class SholatNextButton extends PanelMenu.Button {
             this._activeCardIndex = 0;
         }
 
-        const cards = [this._prayerCard, this._calendarCard, this._qiblaCard];
-        cards.forEach((card, i) => {
-            card.visible = (i === this._activeCardIndex);
-            carouselBox.add_child(card);
-        });
+        const orderedPages = isRtl
+            ? [this._qiblaCard, this._calendarCard, this._prayerCard]
+            : [this._prayerCard, this._calendarCard, this._qiblaCard];
+        this._orderedPages = orderedPages;
 
-        // Mouse scroll on card to step between cards with debounce
-        carouselBox.connect('scroll-event', (actor, event) => {
-            const nowUs = GLib.get_monotonic_time();
-            if (nowUs - (this._lastCarouselScrollUs || 0) < 220000) {
-                return Clutter.EVENT_STOP;
-            }
+        const initVis = this._getVisualIndex(this._activeCardIndex);
+        const initX = -initVis * CARD_STRIDE;
+        this._trackX = initX;
+        orderedPages.forEach((page, visIdx) => {
+            page.translation_x = initX + visIdx * CARD_STRIDE;
+            page.opacity = (visIdx === initVis) ? 255 : 0;
+            viewportClip.add_child(page);
+        });
+        carouselShell.add_child(viewportClip);
+
+        // 1. PanGesture (GNOME 49-51): handles BOTH touchscreen swipe and mouse drag 1:1
+        if (typeof Clutter.PanGesture === 'function' && Clutter.PanAxis) {
+            const panGesture = new Clutter.PanGesture({
+                pan_axis: Clutter.PanAxis.X,
+                begin_threshold: 8,
+            });
+            let dragStartX = 0;
+            let dragStartCardIdx = this._activeCardIndex;
+            let lastDx = 0;
+            let prevDx = 0;
+            let lastUs = 0;
+            let prevUs = 0;
+            let vx = 0;
+
+            panGesture.connect('recognize', () => {
+                this._cancelScrollSnapTimer();
+                dragStartX = this._getCurrentTrackX();
+                this._stopTrackTransitions();
+                dragStartCardIdx = this._activeCardIndex;
+                lastDx = 0;
+                prevDx = 0;
+                lastUs = GLib.get_monotonic_time();
+                prevUs = lastUs;
+                vx = 0;
+            });
+
+            panGesture.connect('pan-update', () => {
+                const nowUs = GLib.get_monotonic_time();
+                const delta = panGesture.get_accumulated_delta();
+                const dx = delta ? delta.get_x() : 0;
+                const dtMs = (nowUs - prevUs) / 1000;
+                if (dtMs >= 2) {
+                    vx = (dx - prevDx) / dtMs;
+                    prevDx = lastDx;
+                    prevUs = lastUs;
+                }
+                lastDx = dx;
+                lastUs = nowUs;
+                this._applyTrackDragOffset(dragStartX, dx);
+            });
+
+            panGesture.connect('end', () => {
+                const nowUs = GLib.get_monotonic_time();
+                const effVx = (nowUs - lastUs > 120000) ? 0 : vx;
+                this._finishTrackDrag(dragStartCardIdx, lastDx, effVx);
+            });
+
+            panGesture.connect('cancel', () => {
+                this._snapTrackToVisualIndex(this._getVisualIndex(dragStartCardIdx), 240);
+            });
+
+            carouselShell.add_action(panGesture);
+        } else {
+            // GNOME 45-48 fallback: touchscreen capture 1:1 drag
+            let touchDrag = null;
+            carouselShell.connect('captured-event', (actor, event) => {
+                const type = event.type();
+                if (type === Clutter.EventType.TOUCH_BEGIN) {
+                    const [sx, sy] = event.get_coords();
+                    touchDrag = {
+                        seq: event.get_event_sequence(),
+                        startX: sx,
+                        startY: sy,
+                        dragStartX: this._getCurrentTrackX(),
+                        dragStartCardIdx: this._activeCardIndex,
+                        lastDx: 0,
+                        prevDx: 0,
+                        lastUs: GLib.get_monotonic_time(),
+                        prevUs: GLib.get_monotonic_time(),
+                        vx: 0,
+                        dragging: false,
+                    };
+                    return Clutter.EVENT_PROPAGATE;
+                }
+                if (!touchDrag || event.get_event_sequence() !== touchDrag.seq) {
+                    return Clutter.EVENT_PROPAGATE;
+                }
+                if (type === Clutter.EventType.TOUCH_UPDATE) {
+                    const [cx, cy] = event.get_coords();
+                    const dx = cx - touchDrag.startX;
+                    const dy = cy - touchDrag.startY;
+                    const nowUs = GLib.get_monotonic_time();
+
+                    if (!touchDrag.dragging) {
+                        if (Math.abs(dx) >= 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+                            touchDrag.dragging = true;
+                            this._cancelScrollSnapTimer();
+                            touchDrag.dragStartX = this._getCurrentTrackX();
+                            this._stopTrackTransitions();
+                            touchDrag.dragStartCardIdx = this._activeCardIndex;
+                        } else {
+                            return Clutter.EVENT_PROPAGATE;
+                        }
+                    }
+
+                    const dtMs = (nowUs - touchDrag.prevUs) / 1000;
+                    if (dtMs >= 2) {
+                        touchDrag.vx = (dx - touchDrag.prevDx) / dtMs;
+                        touchDrag.prevDx = touchDrag.lastDx;
+                        touchDrag.prevUs = touchDrag.lastUs;
+                    }
+                    touchDrag.lastDx = dx;
+                    touchDrag.lastUs = nowUs;
+                    this._applyTrackDragOffset(touchDrag.dragStartX, dx);
+                    return Clutter.EVENT_STOP;
+                }
+                if (type === Clutter.EventType.TOUCH_END || type === Clutter.EventType.TOUCH_CANCEL) {
+                    const drag = touchDrag;
+                    touchDrag = null;
+                    if (drag.dragging) {
+                        if (type === Clutter.EventType.TOUCH_CANCEL) {
+                            this._snapTrackToVisualIndex(this._getVisualIndex(drag.dragStartCardIdx), 240);
+                        } else {
+                            const effVx = (GLib.get_monotonic_time() - drag.lastUs > 120000) ? 0 : drag.vx;
+                            this._finishTrackDrag(drag.dragStartCardIdx, drag.lastDx, effVx);
+                        }
+                        return Clutter.EVENT_STOP;
+                    }
+                    return Clutter.EVENT_PROPAGATE;
+                }
+                return Clutter.EVENT_PROPAGATE;
+            });
+        }
+
+        // 2. Smooth 2-finger touchpad scroll + mouse wheel
+        carouselShell.connect('scroll-event', (actor, event) => {
             const direction = event.get_scroll_direction();
-            if (direction === Clutter.ScrollDirection.DOWN || direction === Clutter.ScrollDirection.RIGHT) {
-                this._lastCarouselScrollUs = nowUs;
-                this._setCardIndex(Math.min(2, this._activeCardIndex + 1));
+            if (direction === Clutter.ScrollDirection.SMOOTH) {
+                const [dx, dy] = event.get_scroll_delta();
+                const finishFlags = event.get_scroll_finish_flags ? event.get_scroll_finish_flags() : 0;
+
+                if (Math.abs(dx) >= Math.abs(dy) && Math.abs(dx) > 0.001) {
+                    this._cancelScrollSnapTimer();
+                    const curX = this._getCurrentTrackX();
+                    this._applyTrackDragOffset(curX, -dx * 28);
+
+                    const finishedH = Clutter.ScrollFinishFlags && (finishFlags & Clutter.ScrollFinishFlags.HORIZONTAL);
+                    if (finishedH) {
+                        const curPos = -this._getCurrentTrackX() / this._getPageStride();
+                        this._snapTrackToVisualIndex(Math.round(curPos), 260);
+                    } else {
+                        this._scrollSnapTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 110, () => {
+                            this._scrollSnapTimer = null;
+                            if (!this._isDestroyed && this._orderedPages && this._orderedPages.length > 0) {
+                                const curPos = -this._getCurrentTrackX() / this._getPageStride();
+                                this._snapTrackToVisualIndex(Math.round(curPos), 260);
+                            }
+                            return GLib.SOURCE_REMOVE;
+                        });
+                    }
+                    return Clutter.EVENT_STOP;
+                }
+
+                if (Math.abs(dy) >= 0.45) {
+                    this._stepCarousel(dy > 0 ? 1 : -1);
+                    return Clutter.EVENT_STOP;
+                }
+                return Clutter.EVENT_PROPAGATE;
+            }
+
+            if (direction === Clutter.ScrollDirection.DOWN || (direction === Clutter.ScrollDirection.RIGHT && !isRtl) || (direction === Clutter.ScrollDirection.LEFT && isRtl)) {
+                this._stepCarousel(1);
                 return Clutter.EVENT_STOP;
-            } else if (direction === Clutter.ScrollDirection.UP || direction === Clutter.ScrollDirection.LEFT) {
-                this._lastCarouselScrollUs = nowUs;
-                this._setCardIndex(Math.max(0, this._activeCardIndex - 1));
+            } else if (direction === Clutter.ScrollDirection.UP || (direction === Clutter.ScrollDirection.LEFT && !isRtl) || (direction === Clutter.ScrollDirection.RIGHT && isRtl)) {
+                this._stepCarousel(-1);
                 return Clutter.EVENT_STOP;
             }
             return Clutter.EVENT_PROPAGATE;
         });
 
-        return carouselBox;
+        return carouselShell;
     }
 
     _setCardIndex(idx) {
         if (idx < 0 || idx > 2 || this._activeCardIndex === idx) return;
-        this._activeCardIndex = idx;
-
-        const cards = [this._prayerCard, this._calendarCard, this._qiblaCard];
-        cards.forEach((card, i) => {
-            if (!card) return;
-            if (i === idx) {
-                card.visible = true;
-                card.opacity = 0;
-                card.ease({
-                    opacity: 255,
-                    duration: 180,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                });
-            } else {
-                card.visible = false;
-            }
-        });
-
-        if (idx === 0) {
-            this._startSunAnimation();
-        } else {
-            this._stopSunAnimation();
-        }
+        this._cancelScrollSnapTimer();
+        const targetVis = this._getVisualIndex(idx);
+        const stride = this._getPageStride();
+        const distPages = Math.abs(this._getCurrentTrackX() - (-targetVis * stride)) / stride;
+        const duration = Math.round(240 + 70 * Math.min(2, distPages));
+        this._snapTrackToVisualIndex(targetVis, duration);
     }
 
     _getHijriForDate(date, offsetDays = 0) {
-        try {
-            const target = new Date(date);
-            if (offsetDays !== 0) {
-                target.setDate(target.getDate() + offsetDays);
-            }
-            const fmt = new Intl.DateTimeFormat('id-ID-u-ca-islamic-umalqura', {
-                day: 'numeric',
-                month: 'numeric',
-                year: 'numeric',
-            });
-            const parts = fmt.formatToParts(target);
-            const day = parseInt(parts.find(p => p.type === 'day')?.value || '1', 10);
-            const month = parseInt(parts.find(p => p.type === 'month')?.value || '1', 10);
-            const year = parseInt(parts.find(p => p.type === 'year')?.value || '1448', 10);
-            return { day, month, year };
-        } catch (e) {
-            return { day: date.getDate(), month: 1, year: 1448 };
-        }
+        return getHijriForDate(date, offsetDays);
     }
 
     _getFastingInfo(gregDate, hDay, hMonth, loc = null, isLight = false) {
-        const dow = gregDate.getDay(); // 0 Sun, 1 Mon, ... 4 Thu, 5 Fri, 6 Sat
-        const f = loc ? loc.fasting : I18N.id.fasting;
-        if (hMonth === 9) {
-            return { type: 'ramadhan', label: f.ramadan, color: isLight ? '#c64600' : '#ffb300' };
-        }
-        if ((hMonth === 10 && hDay === 1) || (hMonth === 12 && (hDay >= 10 && hDay <= 13))) {
-            return { type: 'haram', label: f.prohibited, color: isLight ? '#c01c28' : '#e05252' };
-        }
-        if (hDay === 13 || hDay === 14 || hDay === 15) {
-            return { type: 'bidh', label: f.ayyamulBidh, color: isLight ? '#b58300' : '#f6d32d' };
-        }
-        if (hMonth === 1 && (hDay === 9 || hDay === 10)) {
-            return { type: 'asyura', label: hDay === 9 ? f.tasua : f.ashura, color: isLight ? '#1c71d8' : '#62a0ea' };
-        }
-        if (hMonth === 12 && hDay === 9) {
-            return { type: 'arafah', label: f.arafah, color: isLight ? '#1c71d8' : '#62a0ea' };
-        }
-        if (dow === 1) {
-            return { type: 'senin', label: f.monday, color: isLight ? '#26a269' : '#57e389' };
-        }
-        if (dow === 4) {
-            return { type: 'kamis', label: f.thursday, color: isLight ? '#26a269' : '#57e389' };
-        }
-        return null;
+        return getFastingInfo(gregDate, hDay, hMonth, loc, isLight);
     }
 
     _getHijriMonthRangeString(year, month, offsetDays = 0, loc = null) {
-        const d1 = new Date(year, month - 1, 1);
-        const d2 = new Date(year, month, 0);
-        const h1 = this._getHijriForDate(d1, offsetDays);
-        const h2 = this._getHijriForDate(d2, offsetDays);
-        const hMonths = loc ? loc.hijriMonths : HIJRI_MONTH_NAMES;
-        const suffix = loc ? loc.hijriSuffix : ' H';
-        const m1Name = hMonths[h1.month] || '';
-        const m2Name = hMonths[h2.month] || '';
-        if (m1Name === m2Name) {
-            return `${m1Name} ${h1.year}${suffix}`;
-        }
-        return `${m1Name} - ${m2Name} ${h2.year}${suffix}`;
+        return getHijriMonthRangeString(year, month, offsetDays, loc);
     }
 
     _readScheduleForDate(dateStr, config) {
         if (!dateStr) return null;
-        const cacheBase = this._getCacheBase();
-        const ym = dateStr.substring(0, 7);
-        const dayPath = GLib.build_filenamev([cacheBase, ym, `${dateStr}.json`]);
-
-        if (GLib.file_test(dayPath, GLib.FileTest.EXISTS)) {
-            const [ok, bytes] = GLib.file_get_contents(dayPath);
-            if (ok) {
-                try {
-                    return JSON.parse(new TextDecoder().decode(bytes));
-                } catch (e) {}
-            }
-        }
-
-        const monthPath = GLib.build_filenamev([cacheBase, ym, 'month.json']);
-        if (GLib.file_test(monthPath, GLib.FileTest.EXISTS)) {
-            const [ok, bytes] = GLib.file_get_contents(monthPath);
-            if (ok) {
-                try {
-                    const data = JSON.parse(new TextDecoder().decode(bytes));
-                    const list = data?.data?.jadwal || [];
-                    const found = list.find(item => item.date === dateStr);
-                    if (found) return found;
-                } catch (e) {}
-            }
-        }
+        const schedule = this._readTodaySchedule(dateStr, config);
+        if (schedule) return schedule;
 
         // Cache miss: trigger async month fetch for dateStr so times appear automatically
         const y = parseInt(dateStr.substring(0, 4), 10);
@@ -3000,10 +3865,11 @@ class SholatNextButton extends PanelMenu.Button {
         if (!this._fetchingMonths) this._fetchingMonths = new Set();
         const monthStr = String(month).padStart(2, '0');
         const key = `${year}-${monthStr}`;
-        if (this._fetchingMonths.has(key)) return;
-        this._fetchingMonths.add(key);
+        const cacheBase = this._getScheduleCacheBase(config);
+        const cacheDir = GLib.build_filenamev([cacheBase, key]);
+        if (this._fetchingMonths.has(cacheDir)) return;
+        this._fetchingMonths.add(cacheDir);
 
-        const cacheBase = this._getCacheBase();
         const isCoords = ((config.LOCATION_MODE || 'city') === 'coords');
         const country = config.COUNTRY || 'ID';
         const isIndo = (!isCoords && country === 'ID');
@@ -3030,11 +3896,13 @@ class SholatNextButton extends PanelMenu.Button {
             (parsed, rawText) => {
                 try {
                     if (this._isDestroyed) return;
-                    const cacheDir = GLib.build_filenamev([cacheBase, key]);
+                    const activeConfig = this._readConfigFile();
+                    if (this._getScheduleCacheBase(activeConfig) !== cacheBase) return;
                     GLib.mkdir_with_parents(cacheDir, 0o755);
 
                     let saved = false;
-                    if (isIndo && parsed && parsed.status && parsed.data && parsed.data.jadwal) {
+                    if (isIndo && parsed?.status && Array.isArray(parsed.data?.jadwal) &&
+                        Number(parsed.data.id) === Number(config.CITY_ID || '0606')) {
                         const monthFile = GLib.build_filenamev([cacheDir, 'month.json']);
                         GLib.file_set_contents(monthFile, rawText);
 
@@ -3054,7 +3922,7 @@ class SholatNextButton extends PanelMenu.Button {
                             }
                         }
                         saved = true;
-                    } else if (!isIndo && parsed && parsed.code === 200 && Array.isArray(parsed.data)) {
+                    } else if (!isIndo && parsed?.code === 200 && Array.isArray(parsed.data)) {
                         const monthFile = GLib.build_filenamev([cacheDir, 'month.json']);
                         GLib.file_set_contents(monthFile, rawText);
 
@@ -3105,23 +3973,24 @@ class SholatNextButton extends PanelMenu.Button {
                     }
 
                     if (saved) {
+                        this._todayScheduleCache?.clear();
                         if (this._selectedCalDate) {
                             const selYM = `${this._selectedCalDate.getFullYear()}-${String(this._selectedCalDate.getMonth() + 1).padStart(2, '0')}`;
                             if (selYM === key) {
-                                this._updateCalendarDetail(this._selectedCalDate, config);
+                                this._updateCalendarDetail(this._selectedCalDate, activeConfig);
                             }
                         }
-                        const nowYM = GLib.DateTime.new_now_local().format('%Y-%m');
-                        if (nowYM === key) {
+                        const now = GLib.DateTime.new_now_local();
+                        if (now.format('%Y-%m') === key || now.add_days(1)?.format('%Y-%m') === key) {
                             this._update();
                         }
                     }
                 } finally {
-                    this._fetchingMonths?.delete(key);
+                    this._fetchingMonths?.delete(cacheDir);
                 }
             },
             () => {
-                this._fetchingMonths?.delete(key);
+                this._fetchingMonths?.delete(cacheDir);
             }
         );
     }
@@ -3132,8 +4001,9 @@ class SholatNextButton extends PanelMenu.Button {
 
         const cardBox = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
-            style_class: this._getCardContainerStyleClass(isLight, isRtl),
-            x_expand: true,
+            style_class: 'nusa-card-page',
+            width: 458,
+            y_align: Clutter.ActorAlign.CENTER,
         });
 
         const loc = getLocale(config);
@@ -3235,7 +4105,7 @@ class SholatNextButton extends PanelMenu.Button {
         // ==========================================
         const leftPane = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
-            width: 184,
+            width: 180,
             y_align: Clutter.ActorAlign.START,
             x_align: isRtl ? Clutter.ActorAlign.END : Clutter.ActorAlign.START,
         });
@@ -3465,7 +4335,7 @@ class SholatNextButton extends PanelMenu.Button {
 
         // Auto-fetch this month from API asynchronously if not yet cached
         const ym = `${year}-${String(month).padStart(2, '0')}`;
-        const monthPath = GLib.build_filenamev([this._getCacheBase(), ym, 'month.json']);
+        const monthPath = GLib.build_filenamev([this._getScheduleCacheBase(config), ym, 'month.json']);
         if (!GLib.file_test(monthPath, GLib.FileTest.EXISTS)) {
             this._fetchMonthScheduleAsync(year, month, config);
         }
@@ -3730,19 +4600,19 @@ class SholatNextButton extends PanelMenu.Button {
     // ========================================================
     // MENU BUILDER (NUSA VS CLASSIC)
     // ========================================================
-    _buildMenu() {
+    _buildMenu(info = this._getNextPrayerInfo()) {
+        this._cardPrayerInfo = null;
+        this._stopQiblaCompassAnimation();
+        this._qiblaCompassArea = null;
         this._section.removeAll();
 
-        const config = this._readConfigFile();
-        const loc = getLocale(config);
+        const { config, loc, schedule, now } = info;
         if (config.LANGUAGE === 'ar') {
             this._section.actor.add_style_class_name('sholat-font-ar');
         } else {
             this._section.actor.remove_style_class_name('sholat-font-ar');
         }
-        const schedule = this._readTodaySchedule();
         const hijri = this._readHijriDate(config.KOREKSI_HIJRI, config);
-        const now = GLib.DateTime.new_now_local();
 
         if (!config.CITY_NAME) {
             const item = new PopupMenu.PopupMenuItem(loc.noCityConfig);
@@ -3764,7 +4634,7 @@ class SholatNextButton extends PanelMenu.Button {
                 reactive: false,
                 can_focus: false,
             });
-            const carouselContainer = this._createCardCarousel(config, schedule, hijri, now);
+            const carouselContainer = this._createCardCarousel(info, hijri);
             cardItem.add_child(carouselContainer);
             this._section.addMenuItem(cardItem);
 
@@ -3796,6 +4666,26 @@ class SholatNextButton extends PanelMenu.Button {
             });
             subheaderItem.label.style = 'font-size: 0.85em; opacity: 0.85;';
             this._section.addMenuItem(subheaderItem);
+
+            const classicWeather = this._getWeatherInfo(config, loc, now);
+            if (classicWeather) {
+                const humTxt = (classicWeather.humidity !== null && classicWeather.humidity !== undefined)
+                    ? ` • ${classicWeather.humidity}%`
+                    : '';
+                const weatherItem = new PopupMenu.PopupMenuItem(
+                    `${classicWeather.temp}°C • ${classicWeather.desc}${humTxt} (${classicWeather.source})`,
+                    { reactive: false, can_focus: false }
+                );
+                weatherItem.label.style = 'font-size: 0.82em; opacity: 0.80;';
+                this._section.addMenuItem(weatherItem);
+
+                const subTxt = this._formatWeatherSubline(classicWeather, config.LANGUAGE === 'ar');
+                if (subTxt) {
+                    const subItem = new PopupMenu.PopupMenuItem(subTxt, { reactive: false, can_focus: false });
+                    subItem.label.style = 'font-size: 0.74em; opacity: 0.62;';
+                    this._section.addMenuItem(subItem);
+                }
+            }
 
             this._section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
