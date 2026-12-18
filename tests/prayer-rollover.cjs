@@ -196,6 +196,17 @@ assert.equal(button._formatPanelCountdown(598), '00:09:58');
 assert.equal(button._formatCountdownClock(599), '00:09:59');
 assert.equal(button._formatCountdownClock(600), '00:10:00');
 assert.equal(button._formatCountdownClock(0), '00:00:00');
+
+// Hemat daya: panel HH:MM tanpa detik, kartu tetap HH:MM:SS.
+{
+    const tb = Object.create(Button.prototype);
+    tb._readConfigFile = () => ({ PANEL_SHOW_SECONDS: false });
+    assert.equal(tb._formatPanelCountdown(3600), '01:00');
+    assert.equal(tb._formatPanelCountdown(59), '00:00');
+    assert.equal(tb._formatPanelCountdown(3661), '01:01');
+    tb._readConfigFile = () => ({ PANEL_SHOW_SECONDS: true });
+    assert.equal(tb._formatPanelCountdown(3661), '01:01:01');
+}
 const english = button._getNextPrayerInfo({ LANGUAGE: 'en', KOREKSI_SUBUH: 1 });
 const arabic = button._getNextPrayerInfo({ LANGUAGE: 'ar', KOREKSI_SUBUH: 1 });
 assert.equal(button._formatCardCountdown(english), 'in 00:10:00');
@@ -364,6 +375,44 @@ assert.ok(urgentPill._rects.some(r => r[0] === 'fill'), 'latar pill harus digamb
     assert.equal(tb._panelPillLightTimer, null);
     assert.equal(tb._panelPillArea, null);
     assert.equal(tb._panelPillLightPhase, 0);
+}
+
+// Hemat daya: laju kilau 24/30 fps, clamp nilai, dan mode kilau nonaktif.
+{
+    timerSources.clear();
+    const tb = Object.create(Button.prototype);
+    tb._isDestroyed = false;
+    tb._panelPillLightTimer = null;
+    tb._panelPillLightPhase = 0;
+    tb._panelUrgent = false;
+    tb._panelPillArea = makeAreaStub();
+    tb._readConfigFile = () => ({ PANEL_PILL_GLOW: true, PANEL_GLOW_FPS: 24 });
+    tb._startPanelPillLight();
+    const id24 = tb._panelPillLightTimer;
+    assert.equal(timerSources.get(id24).ms, 42, '24 fps memakai interval ~42 ms');
+    timerSources.get(id24).cb();
+    assert.ok(Math.abs(tb._panelPillLightPhase - 1 / (8 * 24)) < 1e-9,
+        'kecepatan putaran harus sama pada 24 fps');
+    tb._stopPanelPillLight();
+
+    tb._readConfigFile = () => ({ PANEL_PILL_GLOW: true, PANEL_GLOW_FPS: 60 });
+    tb._startPanelPillLight();
+    assert.equal(timerSources.get(tb._panelPillLightTimer).ms, 33, 'nilai fps di atas 30 di-clamp');
+    tb._stopPanelPillLight();
+
+    tb._readConfigFile = () => ({ PANEL_PILL_GLOW: false, PANEL_GLOW_FPS: 30 });
+    tb._startPanelPillLight();
+    assert.equal(tb._panelPillLightTimer, null, 'kilau nonaktif tidak membuat timer');
+
+    // Border pill tetap tampil walau animasi kilau dimatikan.
+    tb._panelCountLabel = { style_class: 'sholat-panel-countdown', style: '', visible: true };
+    tb._panelCountRow = { visible: true };
+    tb._panelDateMode = false;
+    tb._panelPillArea = makeAreaStub();
+    tb._applyPanelPill();
+    assert.equal(tb._panelPillLightTimer, null);
+    assert.ok(tb._panelPillArea, 'border pill tetap ada tanpa kilau');
+    assert.equal(tb._panelPillArea.visible, true);
 }
 // Mode tanggal/hijriah: baris terlihat tetapi pill tidak digambar (di-destroy).
 {

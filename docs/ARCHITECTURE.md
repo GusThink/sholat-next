@@ -41,6 +41,9 @@ pemanggilan internal dan tes lama tidak berubah.
    hanya diubah bila nilainya berbeda.
 5. **Animasi** (kilau pill, denyut, kompas, matahari) berhenti saat actor tidak
    `mapped`, misalnya ketika layar terkunci.
+6. **Hemat daya** diatur lewat `panel-show-seconds`, `panel-pill-glow`, dan
+   `panel-glow-fps`. Mematikan kilau menghentikan timer 24/30 fps sepenuhnya;
+   menyembunyikan detik membuat teks panel berubah sekali per menit.
 
 ## Siklus hidup
 

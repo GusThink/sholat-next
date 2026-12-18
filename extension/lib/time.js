@@ -10,6 +10,15 @@ export function formatCountdownClock(diffSec) {
     return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 }
 
+export function formatCountdownShort(diffSec) {
+    // Format HH:MM untuk panel hemat daya (tanpa detik).
+    const total = Math.max(0, Math.floor(diffSec));
+    const pad = (value) => String(value).padStart(2, '0');
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    return `${pad(hours)}:${pad(minutes)}`;
+}
+
 export function toMinutes(timeStr) {
     if (!timeStr || timeStr === '--:--') return 0;
     const [h, m] = timeStr.split(':').map(Number);

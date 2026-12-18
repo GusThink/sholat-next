@@ -4,6 +4,16 @@ Semua perubahan penting pada proyek ini didokumentasikan di sini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [Unreleased]
+
+### Ditambahkan
+
+- Opsi hemat daya di panel: sembunyikan detik (`HH:MM`), matikan animasi kilau pill,
+  dan pilih laju kilau 24 fps atau 30 fps.
+- Pengaturan baru `panel-show-seconds`, `panel-pill-glow`, dan `panel-glow-fps`
+  beserta kontrolnya di halaman preferensi.
+- Tes regresi untuk format panel tanpa detik serta laju kilau dan mode nonaktifnya.
+
 ## [1.1.0] - 2026-12-18
 
 ### Ditambahkan

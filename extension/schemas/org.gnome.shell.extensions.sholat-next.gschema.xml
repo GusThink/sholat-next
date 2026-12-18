@@ -46,6 +46,22 @@
       <summary>Rotate Date on Top Bar</summary>
       <description>Alternate between prayer countdown and Gregorian/Hijri date every 10 seconds on the top panel.</description>
     </key>
+    <key name="panel-show-seconds" type="b">
+      <default>true</default>
+      <summary>Show Seconds in Panel Countdown</summary>
+      <description>Show HH:MM:SS on the top panel. Disable to show HH:MM and reduce text updates to once per minute.</description>
+    </key>
+    <key name="panel-pill-glow" type="b">
+      <default>true</default>
+      <summary>Animate Countdown Pill Glow</summary>
+      <description>Run the moving light around the top-bar countdown pill. Disable to save CPU on low-power devices.</description>
+    </key>
+    <key name="panel-glow-fps" type="i">
+      <default>30</default>
+      <range min="24" max="30"/>
+      <summary>Countdown Pill Glow Frame Rate</summary>
+      <description>Frame rate for the pill glow animation. Lower values reduce CPU usage.</description>
+    </key>
     <key name="weather-enabled" type="b">
       <default>true</default>
       <summary>Show Local Weather</summary>

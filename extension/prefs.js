@@ -113,6 +113,39 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         settings.bind('panel-date-rotation', panelDateRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         styleGroup.add(panelDateRow);
 
+        const panelSecondsRow = new Adw.SwitchRow({
+            title: 'Tampilkan Detik di Panel',
+            subtitle: 'Matikan untuk format HH:MM; teks panel hanya diperbarui sekali per menit (lebih hemat daya).',
+            active: settings.get_boolean('panel-show-seconds'),
+        });
+        settings.bind('panel-show-seconds', panelSecondsRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        styleGroup.add(panelSecondsRow);
+
+        const pillGlowRow = new Adw.SwitchRow({
+            title: 'Animasi Kilau Pill',
+            subtitle: 'Kilau cahaya berjalan mengitari border hitung mundur. Matikan untuk menghemat CPU.',
+            active: settings.get_boolean('panel-pill-glow'),
+        });
+        settings.bind('panel-pill-glow', pillGlowRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        styleGroup.add(pillGlowRow);
+
+        const glowFpsValues = [24, 30];
+        const glowFpsRow = new Adw.ComboRow({
+            title: 'Frame Rate Kilau',
+            subtitle: '24 fps lebih hemat daya; 30 fps lebih halus. Berlaku saat animasi kilau aktif.',
+            model: new Gtk.StringList({
+                strings: [
+                    '24 fps (hemat daya)',
+                    '30 fps (halus)',
+                ],
+            }),
+            selected: settings.get_int('panel-glow-fps') === 24 ? 0 : 1,
+        });
+        glowFpsRow.connect('notify::selected', () => {
+            settings.set_int('panel-glow-fps', glowFpsValues[glowFpsRow.selected] || 30);
+        });
+        styleGroup.add(glowFpsRow);
+
         const weatherRow = new Adw.SwitchRow({
             title: 'Info Cuaca Lokal',
             subtitle: 'Tampilkan suhu & kondisi cuaca terkini di kartu utama (sumber: BMKG / Open-Meteo).',

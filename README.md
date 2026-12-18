@@ -74,6 +74,8 @@ riwayat perubahan ada di [CHANGELOG.md](CHANGELOG.md). Pipeline CI
 
 Klik ikon **Gear (⚙️)** langsung di sudut kanan atas kartu jadwal sholat, kalender, atau kompas kiblat untuk mengatur lokasi, koordinat, metode hisab, mazhab, bahasa, tema, koreksi waktu, dan suara *chime*.
 
+Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyikan detik di panel (`HH:MM`), mematikan animasi kilau pill, dan memilih laju kilau 24 fps atau 30 fps.
+
 Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`
 * `api.aladhan.com`

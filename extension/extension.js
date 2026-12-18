@@ -13,7 +13,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {I18N, HIJRI_MONTH_NAMES, GREGORIAN_MONTH_NAMES, DAY_NAMES, getLocale} from './lib/i18n.js';
-import {formatCountdownClock, toMinutes, adjustTime} from './lib/time.js';
+import {formatCountdownClock, formatCountdownShort, toMinutes, adjustTime} from './lib/time.js';
 import {calculateQibla, calculateDistanceKm, getQiblaFileKey, isValidCoords} from './lib/qibla.js';
 import {
     getWeatherDescAndIcon,
@@ -233,6 +233,10 @@ class SholatNextButton extends PanelMenu.Button {
                 this._panelShowDate = false;
                 this._lastPanelModeIsDate = null;
             }
+            if (key === 'panel-pill-glow' || key === 'panel-glow-fps') {
+                // Laju/interval timer berubah: hentikan dulu agar _applyPanelPill memulai ulang.
+                this._stopPanelPillLight();
+            }
             this._update();
             this._buildMenu();
         });
@@ -433,11 +437,24 @@ class SholatNextButton extends PanelMenu.Button {
         }
     }
 
+    _getPillGlowConfig() {
+        const config = this._readConfigFile();
+        const rawFps = Number(config.PANEL_GLOW_FPS);
+        const fps = Number.isFinite(rawFps) ? Math.min(30, Math.max(24, Math.round(rawFps))) : 30;
+        return {
+            enabled: config.PANEL_PILL_GLOW !== false,
+            fps,
+            intervalMs: Math.round(1000 / fps),
+        };
+    }
+
     // Animasi cahaya berjalan pada border pill. Hanya aktif selama pill tampil; timer
     // berhenti otomatis bila pill dihapus/tab panel tidak terlihat/tombol dihancurkan.
     _startPanelPillLight() {
         if (this._panelPillLightTimer || this._isDestroyed) return;
-        this._panelPillLightTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 33, () => {
+        const { enabled, fps, intervalMs } = this._getPillGlowConfig();
+        if (!enabled) return;
+        this._panelPillLightTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, intervalMs, () => {
             // Berhenti saat pill disembunyikan/tidak terpetakan (mis. layar terkunci/blank);
             // tick berikutnya akan menyalakan lagi setelah panel kembali tampil.
             if (this._isDestroyed || !this._panelPillArea || !this._panelPillArea.visible
@@ -445,9 +462,10 @@ class SholatNextButton extends PanelMenu.Button {
                 this._panelPillLightTimer = null;
                 return GLib.SOURCE_REMOVE;
             }
-            // ~8,0 detik per putaran penuh saat normal, ~5,3 detik saat urgent (30 fps,
-            // 32 segmen cahaya) agar gerakan meluncur lebih pelan dan halus.
-            this._panelPillLightPhase = (this._panelPillLightPhase + (this._panelUrgent ? 0.0062 : 0.0041)) % 1;
+            // ~8,0 detik per putaran penuh saat normal, ~5,3 detik saat urgent. Laju per frame
+            // dibagi fps agar kecepatan putaran tetap sama pada 24 maupun 30 fps.
+            const turnsPerSecond = this._panelUrgent ? 1 / 5.3 : 1 / 8.0;
+            this._panelPillLightPhase = (this._panelPillLightPhase + turnsPerSecond / fps) % 1;
             this._panelPillArea.queue_repaint();
             return GLib.SOURCE_CONTINUE;
         });
@@ -493,7 +511,11 @@ class SholatNextButton extends PanelMenu.Button {
         if (label.style !== nextStyle) label.style = nextStyle;
         if (showPill) {
             this._ensurePanelPillArea();
-            this._startPanelPillLight();
+            if (this._getPillGlowConfig().enabled) {
+                this._startPanelPillLight();
+            } else {
+                this._stopPanelPillLight();
+            }
         } else {
             this._stopPanelPillLight();
             if (this._panelPillArea) {
@@ -1032,7 +1054,11 @@ class SholatNextButton extends PanelMenu.Button {
     }
 
     _formatPanelCountdown(diffSec) {
-        // Panel & kartu memakai hitung mundur HH:MM:SS yang sama.
+        // Panel memakai HH:MM:SS; mode hemat daya memakai HH:MM tanpa mengubah kartu.
+        const config = this._readConfigFile();
+        if (config.PANEL_SHOW_SECONDS === false) {
+            return formatCountdownShort(diffSec);
+        }
         return this._formatCountdownClock(diffSec);
     }
 
@@ -1521,6 +1547,9 @@ class SholatNextButton extends PanelMenu.Button {
                 DISPLAY_MODE: 'nusa',
                 THEME_MODE: 'dark',
                 PANEL_DATE_ROTATION: true,
+                PANEL_SHOW_SECONDS: true,
+                PANEL_PILL_GLOW: true,
+                PANEL_GLOW_FPS: 30,
                 WEATHER_ENABLED: true,
                 BMKG_ADM4: '',
                 BMKG_AREA_LABEL: '',
@@ -1551,6 +1580,9 @@ class SholatNextButton extends PanelMenu.Button {
             DISPLAY_MODE: s.get_string('display-mode'),
             THEME_MODE: s.get_string('theme-mode'),
             PANEL_DATE_ROTATION: s.get_boolean('panel-date-rotation'),
+            PANEL_SHOW_SECONDS: s.get_boolean('panel-show-seconds'),
+            PANEL_PILL_GLOW: s.get_boolean('panel-pill-glow'),
+            PANEL_GLOW_FPS: s.get_int('panel-glow-fps'),
             WEATHER_ENABLED: s.get_boolean('weather-enabled'),
             BMKG_ADM4: s.get_string('bmkg-adm4'),
             BMKG_AREA_LABEL: s.get_string('bmkg-area-label'),

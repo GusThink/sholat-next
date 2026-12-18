@@ -14,13 +14,20 @@ function load(files, exports) {
 
 // ---------- lib/time.js ----------
 {
-    const { formatCountdownClock, toMinutes, adjustTime } = load('time.js',
-        ['formatCountdownClock', 'toMinutes', 'adjustTime']);
+    const { formatCountdownClock, formatCountdownShort, toMinutes, adjustTime } = load('time.js',
+        ['formatCountdownClock', 'formatCountdownShort', 'toMinutes', 'adjustTime']);
     assert.equal(formatCountdownClock(0), '00:00:00');
     assert.equal(formatCountdownClock(599), '00:09:59');
     assert.equal(formatCountdownClock(3661), '01:01:01');
     assert.equal(formatCountdownClock(-5), '00:00:00');
     assert.equal(formatCountdownClock(360000), '100:00:00');
+
+    assert.equal(formatCountdownShort(0), '00:00');
+    assert.equal(formatCountdownShort(59), '00:00');
+    assert.equal(formatCountdownShort(60), '00:01');
+    assert.equal(formatCountdownShort(3661), '01:01');
+    assert.equal(formatCountdownShort(360000), '100:00');
+    assert.equal(formatCountdownShort(-5), '00:00');
 
     assert.equal(toMinutes('04:35'), 275);
     assert.equal(toMinutes('--:--'), 0);
@@ -84,8 +91,8 @@ function load(files, exports) {
 
     const now = Date.now();
     const pick = pickBmkgForecastSlots({
-        data: [{ cuaca: [[{ datetime: new Date(now - 3600e3).toISOString(), tag: 'lampau' }],
-            [{ datetime: new Date(now + 3600e3).toISOString(), tag: 'mendatang' }]] }],
+        data: [{ cuaca: [[{ datetime: new Date(now - 1800e3).toISOString(), tag: 'lampau' }],
+            [{ datetime: new Date(now + 7200e3).toISOString(), tag: 'mendatang' }]] }],
     });
     assert.equal(pick.current.tag, 'lampau');
     assert.equal(pick.next.tag, 'mendatang');
