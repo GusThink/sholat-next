@@ -98,6 +98,13 @@ Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyi
 - **Pemilih cepat** muncul sebagai submenu *Lokasi Tersimpan* di popover (mode Nusa maupun klasik). Lokasi aktif ditandai `●`, dan submenu menyediakan *Simpan Lokasi Ini* serta *Kelola Lokasi…*.
 - **Deteksi zona waktu**: setiap lokasi menyimpan zona waktu saat disimpan. Bila zona waktu sistem berubah (misalnya saat bepergian), ekstensi beralih otomatis ke lokasi tersimpan yang cocok. Matikan *Ikuti Perubahan Zona Waktu* bila lebih suka diberi notifikasi saja.
 
+### Ketahanan data
+
+- **Retry & backoff**: permintaan yang gagal karena jaringan/5xx/429 diulang hingga 3 kali dengan jeda 2 dan 4 detik; setelah gagal final URL ditahan 15 detik hingga 5 menit agar tidak spam.
+- **Fallback jadwal**: bila MyQuran gagal, kota Indonesia otomatis memakai Aladhan dengan metode Kemenag (20), memakai koordinat cache atau nama kota.
+- **Indikator offline**: saat memakai data tersimpan karena jaringan gagal, popover menampilkan *Mode offline — memakai data tersimpan* beserta tombol **Coba Lagi**.
+- **Cuaca cache**: data cuaca berumur 6–24 jam tetap ditampilkan dengan label *tersimpan* selama penyegaran gagal.
+
 Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`
 * `api.aladhan.com`

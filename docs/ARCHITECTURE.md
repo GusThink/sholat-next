@@ -19,7 +19,8 @@ extension/
 │   ├── hijri.js        # Konversi Hijriah, penanda puasa, rentang bulan
 │   ├── keynav.js       # Perpindahan tanggal kalender (termasuk RTL)
 │   ├── accent.js       # Palet aksen GNOME -> RGB/hex untuk ring dan pill
-│   └── locations.js    # Lokasi tersimpan, dedupe, patch config, zona waktu
+│   ├── locations.js    # Lokasi tersimpan, dedupe, patch config, zona waktu
+│   └── net.js          # Status retry, jeda eksponensial, backoff per URL
 ├── schemas/            # Skema GSettings
 └── assets/             # chime.wav
 ```
@@ -85,6 +86,19 @@ pemanggilan internal dan tes lama tidak berubah.
     lewat `GLib.idle_add`; bila dimatikan, pengguna diberi notifikasi sekali per
     zona waktu. Auto-switch hanya dilakukan bila tepat satu kandidat cocok.
     `timezone` disimpan per lokasi saat disimpan.
+15. **Ketahanan jaringan**: `lib/net.js` menyediakan klasifikasi status yang layak
+    diulang (`isRetryableStatus`), jeda eksponensial (`retryDelayMs`), dan
+    `Backoff` per URL (15 dtk → 30 dtk → … maks 5 mnt, maks 64 entri).
+    `_httpGetJson` mengulang hingga 3 percobaan untuk gangguan jaringan/5xx/429,
+    tidak mengulang 4xx lain, lalu menahan URL yang gagal final sampai cooldown
+    selesai. Timer retry dilacak di `_httpRetryTimers` dan dibersihkan saat destroy.
+16. **Fallback dan indikator offline**: bila MyQuran gagal untuk kota Indonesia,
+    `_fetchMonthScheduleAsync` mencoba Aladhan `calendarByCity` (atau `calendar`
+    dengan koordinat cache) memakai `method=20`; hasilnya memakai format cache
+    harian yang sama. Kegagalan final menandai `_networkOffline`, menampilkan
+    baris "Mode offline" + tombol **Coba Lagi** di popover, dan membersihkan status
+    saat ada permintaan yang sukses. Cuaca cache berumur 6–24 jam tetap ditampilkan
+    dengan penanda "tersimpan" selama fetch gagal.
 
 ## Siklus hidup
 

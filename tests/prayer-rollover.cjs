@@ -34,8 +34,10 @@ const soundPlayer = {
     }),
     play_from_theme: (name, description) => soundPlays.push({ theme: name, description }),
 };
-const Button = vm.runInNewContext(
-    `${source}\nSholatNextButton;`,
+const soupResponses = [];
+const soupRequests = [];
+const {SholatNextButton: Button, Backoff} = vm.runInNewContext(
+    `${source}\n({SholatNextButton, Backoff});`,
     {
         PanelMenu: { Button: class { _onDestroy() {} } },
         GObject: { registerClass() {} },
@@ -48,6 +50,23 @@ const Button = vm.runInNewContext(
                     get_path: () => path,
                     query_exists: () => files.has(path),
                 }),
+            },
+            IOErrorEnum: { CANCELLED: 19 },
+        },
+        Soup: {
+            Status: { OK: 200 },
+            Message: {
+                new: (method, url) => {
+                    const response = soupResponses.shift() || { status: 500, body: '' };
+                    const msg = {
+                        url,
+                        _response: response,
+                        get_request_headers: () => ({ append() {} }),
+                        get_status: () => msg._response.status,
+                    };
+                    soupRequests.push({ url, msg });
+                    return msg;
+                },
             },
         },
         Main: { notify: (title, body) => notifications.push(body) },
@@ -894,6 +913,153 @@ assert.equal(notifications.length, 1);
     assert.equal(notifications.length, 0);
 }
 
+// Retry dengan backoff: 503 diulang setelah jeda, 404 tidak diulang, URL gagal ditahan.
+{
+    const tb = Object.create(Button.prototype);
+    tb._isDestroyed = false;
+    tb._httpSession = {
+        send_and_read_async: (msg, prio, cancellable, cb) => {
+            cb({
+                send_and_read_finish: () => ({
+                    get_data: () => Buffer.from(msg._response.body || ''),
+                }),
+            }, {});
+        },
+    };
+    tb._cancellable = {};
+    tb._httpBackoff = new Backoff();
+    tb._httpRetryTimers = new Set();
+    tb._networkOffline = false;
+    tb._buildMenu = () => {};
+    tb._update = () => {};
+    timerSources.clear();
+    timersAdded.length = 0;
+    soupRequests.length = 0;
+    soupResponses.length = 0;
+
+    soupResponses.push({ status: 503, body: '' });
+    soupResponses.push({ status: 200, body: JSON.stringify({ ok: true }) });
+    let successValue = null;
+    let errors = 0;
+    tb._httpGetJson('https://example.test/data',
+        parsed => { successValue = parsed; },
+        () => { errors++; });
+    assert.equal(soupRequests.length, 1);
+    assert.equal(successValue, null);
+    const retryTimer = timersAdded.find(t => t.ms === 2000);
+    assert.ok(retryTimer, 'retry pertama dijadwalkan 2 detik');
+    timerSources.get(retryTimer.id).cb();
+    assert.equal(soupRequests.length, 2);
+    assert.equal(successValue.ok, true);
+    assert.equal(errors, 0);
+    assert.equal(tb._networkOffline, false);
+
+    // 404 tidak diulang dan menandai offline.
+    soupResponses.push({ status: 404, body: '' });
+    errors = 0;
+    tb._httpGetJson('https://example.test/missing',
+        () => { throw new Error('tidak boleh sukses'); },
+        () => { errors++; });
+    assert.equal(soupRequests.length, 3);
+    assert.equal(errors, 1);
+    assert.equal(tb._networkOffline, true);
+    assert.equal(timersAdded.filter(t => t.ms === 2000).length, 1,
+        '404 tidak boleh menjadwalkan retry');
+
+    // URL yang ditahan backoff tidak menyentuh jaringan lagi.
+    tb._httpGetJson('https://example.test/missing', () => {}, () => { errors++; });
+    assert.equal(soupRequests.length, 3);
+    assert.equal(errors, 2);
+
+    // Sukses berikutnya membersihkan status offline.
+    soupResponses.push({ status: 200, body: '{}' });
+    tb._httpGetJson('https://example.test/other', () => {}, () => { throw new Error('gagal'); });
+    assert.equal(tb._networkOffline, false);
+
+    // 500 diulang hingga batas percobaan (2s lalu 4s) sebelum gagal final.
+    timerSources.clear();
+    timersAdded.length = 0;
+    soupRequests.length = 0;
+    tb._httpBackoff.clear();
+    let finalErrors = 0;
+    soupResponses.push({ status: 500, body: '' });
+    soupResponses.push({ status: 500, body: '' });
+    soupResponses.push({ status: 500, body: '' });
+    tb._httpGetJson('https://example.test/down', () => {}, () => { finalErrors++; });
+    assert.equal(soupRequests.length, 1);
+    let t = timersAdded.find(x => x.ms === 2000);
+    timerSources.get(t.id).cb();
+    assert.equal(soupRequests.length, 2);
+    t = timersAdded.find(x => x.ms === 4000);
+    timerSources.get(t.id).cb();
+    assert.equal(soupRequests.length, 3);
+    assert.equal(finalErrors, 1);
+    assert.equal(tb._networkOffline, true);
+    soupResponses.length = 0;
+}
+
+// Status offline dan tombol coba lagi.
+{
+    const tb = Object.create(Button.prototype);
+    tb._isDestroyed = false;
+    tb._networkOffline = false;
+    tb._httpBackoff = new Backoff();
+    tb.built = 0;
+    tb.updated = 0;
+    tb._buildMenu = () => { tb.built++; };
+    tb._update = () => { tb.updated++; };
+
+    tb._markNetworkFailure(new Error('putus'));
+    assert.equal(tb._networkOffline, true);
+    assert.equal(tb.built, 1);
+    tb._markNetworkFailure(new Error('masih putus'));
+    assert.equal(tb.built, 1, 'rebuild hanya saat transisi ke offline');
+    tb._markNetworkSuccess();
+    assert.equal(tb._networkOffline, false);
+    assert.equal(tb.updated, 1);
+    assert.equal(tb.built, 2);
+
+    tb._httpBackoff.failure('https://example.test/down', Date.now());
+    tb._retryNow();
+    assert.equal(tb._httpBackoff.size, 0, 'coba lagi membersihkan backoff');
+    assert.equal(tb.updated, 2);
+    assert.equal(tb.built, 3);
+}
+
+// Cuaca cache tetap tampil saat fetch gagal (6-24 jam) dengan penanda stale.
+{
+    const tb = Object.create(Button.prototype);
+    tb._getCacheBase = () => '/cache';
+    let fetchCalls = 0;
+    tb._fetchWeatherAsync = () => { fetchCalls++; };
+    const cfg = {
+        LOCATION_MODE: 'city', CITY_ID: '1301', CITY_NAME: 'Bandung',
+        COUNTRY: 'ID', COUNTRY_NAME: 'Indonesia', WEATHER_ENABLED: true, LANGUAGE: 'id',
+    };
+    const key = tb._getQiblaFileKey(cfg);
+    const path = `/cache/weather-${key}.json`;
+    const nowEpoch = Math.floor(Date.now() / 1000);
+    const write = age => files.set(path, JSON.stringify({
+        fetchedAt: nowEpoch - age, source: 'BMKG', temp: 27, humidity: 80,
+        bmkgCode: 1, slotTimeStr: '10:00', adm4: '32.01.01.1001', isManual: false,
+    }));
+    const now = clock('2026-12-31T10:00:00');
+
+    write(3000);
+    const fresh = tb._getWeatherInfo(cfg, {}, now);
+    assert.ok(fresh);
+    assert.equal(fresh.stale, false);
+    write(30000);
+    const stale = tb._getWeatherInfo(cfg, {}, now);
+    assert.ok(stale, 'cuaca cache 6-24 jam masih ditampilkan');
+    assert.equal(stale.stale, true);
+    assert.equal(stale.temp, 27);
+    write(90000);
+    assert.equal(tb._getWeatherInfo(cfg, {}, now), null, 'cache lebih dari 24 jam dibuang');
+    assert.ok(fetchCalls >= 2);
+    files.delete(path);
+}
+
 // Cache config di memori: panggilan berulang tidak membaca GSettings; invalidasi membaca ulang.
 {
     let settingReads = 0;
@@ -970,6 +1136,97 @@ const coordinates = { LOCATION_MODE: 'coords', LATITUDE: -2.3, LONGITUDE: 102.7,
 assert.notEqual(cache._getScheduleCacheBase(coordinates), cache._getScheduleCacheBase({ ...coordinates, ASR_SCHOOL: 1 }));
 assert.notEqual(cache._getScheduleCacheBase(coordinates), cache._getScheduleCacheBase({ ...coordinates, CALC_METHOD: 4 }));
 assert.equal(cache._getScheduleCacheBase(coordinates), cache._getScheduleCacheBase({ ...coordinates, LANGUAGE: 'id' }));
+
+// MyQuran gagal -> fallback Aladhan (metode 20) tetap mengisi cache harian & hijri.
+{
+    const tb = Object.create(Button.prototype);
+    tb._getCacheBase = () => '/cache';
+    tb._isDestroyed = false;
+    tb._fetchingMonths = new Set();
+    tb._todayScheduleCache = new Map();
+    tb._update = () => {};
+    const indoCfg = {
+        LOCATION_MODE: 'city', CITY_ID: '9999', CITY_NAME: 'KOTA BANDUNG',
+        COUNTRY: 'ID', COUNTRY_NAME: 'Indonesia', CALC_METHOD: 20,
+    };
+    tb._readConfigFile = () => indoCfg;
+    const calls = [];
+    tb._httpGetJson = (url, success, error) => calls.push({ url, success, error });
+
+    tb._fetchMonthScheduleAsync(2026, 12, indoCfg);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.includes('api.myquran.com'));
+    calls[0].error(new Error('HTTP 503'));
+
+    assert.equal(calls.length, 2, 'MyQuran gagal harus mencoba Aladhan');
+    assert.ok(calls[1].url.includes('api.aladhan.com/v1/calendarByCity/2026/12'));
+    assert.ok(calls[1].url.includes('method=20'));
+    assert.ok(calls[1].url.includes('country=Indonesia'));
+    assert.ok(calls[1].url.includes('city=BANDUNG'));
+
+    const aladhan = {
+        code: 200,
+        data: [{
+            timings: {
+                Fajr: '04:35', Sunrise: '05:54', Dhuhr: '12:08',
+                Asr: '15:34', Maghrib: '18:16', Isha: '19:30',
+            },
+            date: {
+                gregorian: { date: '31-12-2026' },
+                hijri: { year: '1448', month: { number: 7, en: 'Rajab' }, day: '22' },
+            },
+            meta: { latitude: -6.9, longitude: 107.6 },
+        }],
+    };
+    calls[1].success(aladhan, JSON.stringify(aladhan));
+
+    const day = tb._readTodaySchedule('2026-12-31', indoCfg);
+    assert.ok(day, 'jadwal fallback harus tersimpan');
+    assert.equal(day.subuh, '04:35');
+    assert.equal(day.maghrib, '18:16');
+    const base = tb._getScheduleCacheBase(indoCfg);
+    assert.ok(files.has(`${base}/hijri/2026-12-31-0.json`),
+        'hijri dari Aladhan ikut tersimpan');
+    assert.equal(tb._fetchingMonths.has(`${base}/2026-12`), false);
+
+    // Non-Indonesia tidak memicu fallback MyQuran (sumbernya memang Aladhan).
+    const coordsCfg = {
+        LOCATION_MODE: 'coords', LATITUDE: -2.3, LONGITUDE: 102.7,
+        CALC_METHOD: 20, COUNTRY: 'ID',
+    };
+    tb._readConfigFile = () => coordsCfg;
+    const calls2 = [];
+    tb._httpGetJson = (url, success, error) => calls2.push({ url, success, error });
+    tb._fetchMonthScheduleAsync(2026, 12, coordsCfg);
+    assert.equal(calls2.length, 1);
+    assert.ok(calls2[0].url.includes('api.aladhan.com/v1/calendar/2026/12'));
+    calls2[0].error(new Error('HTTP 503'));
+    assert.equal(calls2.length, 1, 'kegagalan Aladhan tidak memicu fallback tambahan');
+
+    // Bila koordinat cache tersedia, fallback memakai calendar berbasis koordinat.
+    const tb2 = Object.create(Button.prototype);
+    tb2._getCacheBase = () => '/cache';
+    tb2._isDestroyed = false;
+    tb2._fetchingMonths = new Set();
+    tb2._todayScheduleCache = new Map();
+    tb2._update = () => {};
+    const cfg2 = {
+        LOCATION_MODE: 'city', CITY_ID: '9998', CITY_NAME: 'KOTA BOGOR',
+        COUNTRY: 'ID', COUNTRY_NAME: 'Indonesia', CALC_METHOD: 20,
+    };
+    tb2._readConfigFile = () => cfg2;
+    const calls3 = [];
+    tb2._httpGetJson = (url, success, error) => calls3.push({ url, success, error });
+    const qkey = tb2._getQiblaFileKey(cfg2);
+    files.set(`/cache/qibla-${qkey}.json`, JSON.stringify({ lat: -6.6, lon: 106.8 }));
+    tb2._fetchMonthScheduleAsync(2026, 12, cfg2);
+    calls3[0].error(new Error('HTTP 503'));
+    assert.equal(calls3.length, 2);
+    assert.ok(calls3[1].url.includes('api.aladhan.com/v1/calendar/2026/12'));
+    assert.ok(calls3[1].url.includes('latitude=-6.6'));
+    assert.ok(calls3[1].url.includes('method=20'));
+    files.delete(`/cache/qibla-${qkey}.json`);
+}
 
 // Kompas Qibla: jarum bergoyang kanan-kiri lalu tepat kembali ke azimut Ka'bah
 assert.equal(button._getQiblaWobbleOffset(0), 0);

@@ -227,6 +227,61 @@ function load(files, exports) {
     assert.equal(typeof currentTimezone(), 'string');
 }
 
+// ---------- lib/net.js ----------
+{
+    const { isRetryableStatus, retryDelayMs, Backoff, RETRY_MAX_ATTEMPTS } =
+        load('net.js', ['isRetryableStatus', 'retryDelayMs', 'Backoff', 'RETRY_MAX_ATTEMPTS']);
+
+    assert.equal(isRetryableStatus(0), true);
+    assert.equal(isRetryableStatus(408), true);
+    assert.equal(isRetryableStatus(425), true);
+    assert.equal(isRetryableStatus(429), true);
+    assert.equal(isRetryableStatus(500), true);
+    assert.equal(isRetryableStatus(503), true);
+    assert.equal(isRetryableStatus(400), false);
+    assert.equal(isRetryableStatus(404), false);
+    assert.equal(isRetryableStatus(200), false);
+
+    assert.equal(retryDelayMs(0), 2000);
+    assert.equal(retryDelayMs(1), 4000);
+    assert.equal(retryDelayMs(2), 8000);
+    assert.equal(retryDelayMs(10), 15000);
+    assert.equal(retryDelayMs(-1), 2000);
+    assert.equal(RETRY_MAX_ATTEMPTS, 3);
+
+    const b = new Backoff({ baseMs: 15000, maxMs: 300000 });
+    assert.equal(b.isBlocked('u', 1000), false);
+    const first = b.failure('u', 1000);
+    assert.equal(first.failures, 1);
+    assert.equal(first.delayMs, 15000);
+    assert.equal(b.isBlocked('u', 1000 + 14999), true);
+    assert.equal(b.isBlocked('u', 1000 + 15000), false);
+    assert.equal(b.remainingMs('u', 1000 + 5000), 10000);
+    const second = b.failure('u', 20000);
+    assert.equal(second.failures, 2);
+    assert.equal(second.delayMs, 30000);
+    for (let i = 0; i < 10; i++) b.failure('u', 20000);
+    assert.equal(b.remainingMs('u', 20000), 300000, 'cooldown dibatasi maxMs');
+    b.success('u');
+    assert.equal(b.isBlocked('u', 20000), false);
+    assert.equal(b.size, 0);
+    b.failure('a');
+    b.failure('b');
+    assert.equal(b.size, 2);
+    b.clear();
+    assert.equal(b.size, 0);
+
+    // Batas entri: kunci paling lama dibuang agar peta tidak tumbuh tanpa batas.
+    const small = new Backoff({ maxEntries: 2 });
+    small.failure('a', 1000);
+    small.failure('b', 1000);
+    small.failure('c', 1000);
+    assert.equal(small.size, 2);
+    assert.equal(small.isBlocked('a', 1001), false);
+    assert.equal(small.isBlocked('b', 1001), true);
+    assert.equal(small.isBlocked('c', 1001), true);
+}
+
 // ---------- lib/hijri.js + lib/i18n.js ----------
 {
     const { getLocale, I18N, DAY_NAMES } = load('i18n.js', ['I18N', 'DAY_NAMES', 'getLocale']);
@@ -249,6 +304,9 @@ function load(files, exports) {
         assert.ok(locale.quickSnooze(30).includes('30'));
         assert.ok(locale.quickCalendar.length > 0);
         assert.ok(locale.quickLocation.length > 0);
+        assert.ok(locale.offlineNotice.length > 0);
+        assert.ok(locale.retryNow.length > 0);
+        assert.ok(locale.weatherStale.length > 0);
         assert.ok(locale.savedLocations.length > 0);
         assert.ok(locale.saveCurrentLocation.length > 0);
         assert.ok(locale.locationSwitchedBody('Rumah').includes('Rumah'));
@@ -285,4 +343,4 @@ function load(files, exports) {
     assert.equal(getHijriMonthRangeString(2026, 12, 0, customLoc), 'M6 - M7 1448 AH');
 }
 
-console.log('OK: modul lib waktu, kiblat, cuaca, i18n, Hijriah, aksen, dan lokasi.');
+console.log('OK: modul lib waktu, kiblat, cuaca, i18n, Hijriah, aksen, lokasi, dan jaringan.');

@@ -38,6 +38,20 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
   atau mengirim notifikasi bila tombol otomatis dimatikan.
 - Panel preferensi baru untuk menyimpan, memakai, dan menghapus lokasi tersimpan.
 
+### Ketahanan data
+
+- Retry otomatis hingga 3 percobaan dengan jeda eksponensial (2 dtk, 4 dtk) untuk
+  gangguan jaringan, HTTP 408/425/429, dan 5xx; status 4xx lain tidak diulang.
+- Backoff per URL setelah gagal final (15 dtk hingga maks 5 mnt) agar permintaan
+  tidak dibanjiri ulang setiap tick.
+- Fallback jadwal: bila MyQuran gagal untuk kota Indonesia, ekstensi mencoba
+  Aladhan (metode 20 / Kemenag) memakai koordinat cache atau nama kota, lalu
+  menyimpannya ke cache harian dan Hijriah yang sama.
+- Indikator **Mode offline** dan tombol **Coba Lagi** di popover saat data
+  tersimpan dipakai karena jaringan gagal.
+- Cuaca cache berumur 6–24 jam tetap ditampilkan dengan penanda "tersimpan" bila
+  penyegaran gagal.
+
 ## [1.2.0] - 2026-12-18
 
 ### Ditambahkan

@@ -35,6 +35,7 @@ import {
     locationToConfigPatch,
     currentTimezone,
 } from './lib/locations.js';
+import {Backoff, isRetryableStatus, retryDelayMs, RETRY_MAX_ATTEMPTS} from './lib/net.js';
 
 const CairoCtx = (typeof globalThis !== 'undefined' && globalThis.__sholatCairo) || Cairo;
 
@@ -102,6 +103,11 @@ class SholatNextButton extends PanelMenu.Button {
         this._lastTimezone = this._readSystemTimezone();
         this._lastTimezoneNotice = null;
         this._lastTimezoneCheckUs = 0;
+        this._httpBackoff = new Backoff();
+        this._httpRetryTimers = new Set();
+        this._networkOffline = false;
+        this._lastNetworkErrorAt = 0;
+        this._lastNetworkError = '';
 
         // Lingkaran progres di kiri panel (penanda kemajuan menuju sholat berikutnya).
         // Tanpa bullet: hitung mundur tampil sebagai jam penuh HH:MM:SS agar tidak terbaca sebagai jam.
@@ -993,6 +999,15 @@ class SholatNextButton extends PanelMenu.Button {
             this._cancellable.cancel();
             this._cancellable = null;
         }
+        if (this._httpRetryTimers) {
+            for (const id of this._httpRetryTimers) {
+                try {
+                    GLib.Source.remove(id);
+                } catch (e) {}
+            }
+            this._httpRetryTimers.clear();
+        }
+        this._httpBackoff?.clear();
         if (this._httpSession) {
             this._httpSession.abort();
             this._httpSession = null;
@@ -1696,8 +1711,96 @@ class SholatNextButton extends PanelMenu.Button {
         }
     }
 
-    _httpGetJson(url, onSuccess, onError, headers = null) {
+    _markNetworkFailure(error) {
+        const wasOffline = this._networkOffline;
+        this._networkOffline = true;
+        this._lastNetworkErrorAt = Date.now();
+        this._lastNetworkError = error ? String(error.message || error) : '';
+        if (!wasOffline) {
+            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                if (!this._isDestroyed) this._buildMenu();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+    }
+
+    _markNetworkSuccess() {
+        if (!this._networkOffline) return;
+        this._networkOffline = false;
+        this._lastNetworkErrorAt = 0;
+        this._lastNetworkError = '';
+        GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            if (this._isDestroyed) return GLib.SOURCE_REMOVE;
+            this._update();
+            this._buildMenu();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // Coba ulang semua permintaan yang sedang ditahan backoff.
+    _retryNow() {
+        this._httpBackoff?.clear();
+        this._networkOffline = false;
+        this._lastNetworkErrorAt = 0;
+        this._lastNetworkError = '';
+        this._update();
+        this._buildMenu();
+    }
+
+    // Baris status offline + tombol coba lagi di popover.
+    _appendOfflineNotice(loc) {
+        if (!this._networkOffline) return null;
+        const item = new PopupMenu.PopupMenuItem(loc.offlineNotice, {
+            reactive: false,
+            can_focus: false,
+        });
+        item.label.style = 'font-size: 0.85em; opacity: 0.9;';
+        this._section.addMenuItem(item);
+
+        const retryItem = new PopupMenu.PopupMenuItem(loc.retryNow);
+        retryItem.connect('activate', () => this._retryNow());
+        this._section.addMenuItem(retryItem);
+        this._section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        return item;
+    }
+
+    _httpGetJson(url, onSuccess, onError, headers = null, options = null) {
         if (this._isDestroyed || !this._httpSession || !this._cancellable) return;
+        const opts = options || {};
+        const attempt = opts._attempt || 1;
+        const maxAttempts = opts._maxAttempts || RETRY_MAX_ATTEMPTS;
+
+        // URL yang baru gagal final ditahan sampai cooldown backoff selesai.
+        if (this._httpBackoff && this._httpBackoff.isBlocked(url, Date.now())) {
+            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                if (!this._isDestroyed && onError) onError(new Error('backoff'));
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
+
+        const fail = (error, retryable = true) => {
+            if (this._isDestroyed) return;
+            if (retryable && attempt < maxAttempts) {
+                const delayMs = retryDelayMs(attempt - 1);
+                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
+                    this._httpRetryTimers?.delete(id);
+                    if (!this._isDestroyed) {
+                        this._httpGetJson(url, onSuccess, onError, headers, {
+                            ...opts,
+                            _attempt: attempt + 1,
+                        });
+                    }
+                    return GLib.SOURCE_REMOVE;
+                });
+                this._httpRetryTimers?.add(id);
+                return;
+            }
+            this._httpBackoff?.failure(url, Date.now());
+            this._markNetworkFailure(error);
+            if (onError) onError(error);
+        };
+
         try {
             const msg = Soup.Message.new('GET', url);
             if (headers) {
@@ -1714,22 +1817,33 @@ class SholatNextButton extends PanelMenu.Button {
                     if (this._isDestroyed) return;
                     try {
                         const bytes = session.send_and_read_finish(res);
-                        if (msg.get_status() !== Soup.Status.OK) {
-                            if (onError) onError(new Error(`HTTP ${msg.get_status()}`));
+                        const status = msg.get_status();
+                        if (status !== Soup.Status.OK) {
+                            fail(new Error(`HTTP ${status}`), isRetryableStatus(status));
                             return;
                         }
                         const text = new TextDecoder().decode(bytes.get_data());
-                        const parsed = JSON.parse(text);
+                        let parsed;
+                        try {
+                            parsed = JSON.parse(text);
+                        } catch (parseErr) {
+                            fail(parseErr, true);
+                            return;
+                        }
+                        this._httpBackoff?.success(url);
+                        this._markNetworkSuccess();
                         onSuccess(parsed, text);
                     } catch (e) {
-                        if (onError && !(e.matches && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))) {
-                            onError(e);
+                        if (e && e.matches && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
+                            if (onError) onError(e);
+                            return;
                         }
+                        fail(e, true);
                     }
                 }
             );
         } catch (e) {
-            if (onError) onError(e);
+            fail(e, true);
         }
     }
 
@@ -2492,7 +2606,7 @@ class SholatNextButton extends PanelMenu.Button {
                     if (adm4Mismatch || missingMeta || ageSec >= 2700) {
                         this._fetchWeatherAsync(config, adm4Mismatch);
                     }
-                    if (!adm4Mismatch && ageSec < 21600 && raw.temp !== undefined) {
+                    if (!adm4Mismatch && ageSec < 86400 && raw.temp !== undefined) {
                         const lang = config.LANGUAGE || 'id';
                         const { desc, iconName } = this._getWeatherDescAndIcon(raw, lang, now);
                         const nextDesc = raw.nextSlot
@@ -2505,6 +2619,7 @@ class SholatNextButton extends PanelMenu.Button {
                             desc,
                             iconName,
                             source: raw.source || 'BMKG',
+                            stale: ageSec >= 21600,
                             areaName: raw.areaName || (config.BMKG_AREA_LABEL || '').split(',')[0].trim() || '',
                             slotTimeStr: raw.slotTimeStr || '',
                             nextSlot: raw.nextSlot ? {
@@ -2697,7 +2812,9 @@ class SholatNextButton extends PanelMenu.Button {
                 y_align: Clutter.ActorAlign.CENTER,
             });
             const wSrc = new St.Label({
-                text: weatherInfo.source,
+                text: weatherInfo.stale
+                    ? `${weatherInfo.source} · ${loc.weatherStale}`
+                    : weatherInfo.source,
                 style_class: 'nusa-weather-src',
                 y_align: Clutter.ActorAlign.CENTER,
                 style: isRtl ? 'margin-left: 0; margin-right: 5px;' : 'margin-left: 5px; margin-right: 0;',
@@ -2714,7 +2831,7 @@ class SholatNextButton extends PanelMenu.Button {
             }
             weatherBtn.set_child(weatherInner);
             this._setA11yName(weatherBtn, loc.a11y.weather(
-                `${weatherInfo.temp}°C, ${weatherInfo.desc}`
+                `${weatherInfo.temp}°C, ${weatherInfo.desc}${weatherInfo.stale ? `, ${loc.weatherStale}` : ''}`
             ));
         }
 
@@ -4539,108 +4656,154 @@ class SholatNextButton extends PanelMenu.Button {
             url = `https://api.aladhan.com/v1/calendarByCity/${year}/${month}?city=${city}&country=${countryName}&method=${method}&school=${school}`;
         }
 
-        this._httpGetJson(
-            url,
-            (parsed, rawText) => {
-                try {
-                    if (this._isDestroyed) return;
-                    const activeConfig = this._readConfigFile();
-                    if (this._getScheduleCacheBase(activeConfig) !== cacheBase) return;
-                    GLib.mkdir_with_parents(cacheDir, 0o755);
+        let triedFallback = false;
+        const handleSuccess = (parsed, rawText) => {
+            let saved = false;
+            try {
+                if (this._isDestroyed) return;
+                const activeConfig = this._readConfigFile();
+                if (this._getScheduleCacheBase(activeConfig) !== cacheBase) return;
+                GLib.mkdir_with_parents(cacheDir, 0o755);
 
-                    let saved = false;
-                    if (isIndo && parsed?.status && Array.isArray(parsed.data?.jadwal) &&
-                        Number(parsed.data.id) === Number(config.CITY_ID || '0606')) {
-                        const monthFile = GLib.build_filenamev([cacheDir, 'month.json']);
-                        GLib.file_set_contents(monthFile, rawText);
+                if (parsed?.status && Array.isArray(parsed.data?.jadwal) &&
+                    Number(parsed.data.id) === Number(config.CITY_ID || '0606')) {
+                    const monthFile = GLib.build_filenamev([cacheDir, 'month.json']);
+                    GLib.file_set_contents(monthFile, rawText);
 
-                        for (const item of parsed.data.jadwal) {
-                            if (item.date) {
-                                const dayFile = GLib.build_filenamev([cacheDir, `${item.date}.json`]);
-                                const dailyData = JSON.stringify({
-                                    subuh: item.subuh,
-                                    terbit: item.terbit,
-                                    dhuha: item.dhuha || this._adjustTime(item.terbit, 20),
-                                    dzuhur: item.dzuhur,
-                                    ashar: item.ashar,
-                                    maghrib: item.maghrib,
-                                    isya: item.isya,
-                                });
-                                GLib.file_set_contents(dayFile, dailyData);
-                            }
-                        }
-                        saved = true;
-                    } else if (!isIndo && parsed?.code === 200 && Array.isArray(parsed.data)) {
-                        const monthFile = GLib.build_filenamev([cacheDir, 'month.json']);
-                        GLib.file_set_contents(monthFile, rawText);
-
-                        const cleanTime = (t) => t ? t.split(' ')[0].substring(0, 5) : '--:--';
-
-                        const firstMeta = parsed.data[0]?.meta;
-                        if (firstMeta && this._isValidCoords(firstMeta.latitude, firstMeta.longitude)) {
-                            this._saveQiblaCoords(config, firstMeta.latitude, firstMeta.longitude);
-                        }
-
-                        for (const item of parsed.data) {
-                            if (item.date && item.date.gregorian && item.date.gregorian.date) {
-                                const parts = item.date.gregorian.date.split('-');
-                                const ymd = `${parts[2]}-${parts[1]}-${parts[0]}`;
-                                const dayFile = GLib.build_filenamev([cacheDir, `${ymd}.json`]);
-                                const terbitStr = cleanTime(item.timings.Sunrise);
-                                const dailyData = JSON.stringify({
-                                    subuh: cleanTime(item.timings.Fajr),
-                                    terbit: terbitStr,
-                                    dhuha: this._adjustTime(terbitStr, 20),
-                                    dzuhur: cleanTime(item.timings.Dhuhr),
-                                    ashar: cleanTime(item.timings.Asr),
-                                    maghrib: cleanTime(item.timings.Maghrib),
-                                    isya: cleanTime(item.timings.Isha),
-                                });
-                                GLib.file_set_contents(dayFile, dailyData);
-
-                                if (item.date.hijri) {
-                                    const hijriCacheDir = GLib.build_filenamev([cacheBase, 'hijri']);
-                                    GLib.mkdir_with_parents(hijriCacheDir, 0o755);
-                                    const hijriFile = GLib.build_filenamev([hijriCacheDir, `${ymd}-0.json`]);
-                                    const hData = {
-                                        status: true,
-                                        data: {
-                                            date: [
-                                                `${item.date.hijri.year}-${String(item.date.hijri.month.number).padStart(2, '0')}-${String(item.date.hijri.day).padStart(2, '0')}`,
-                                                String(parseInt(item.date.hijri.day, 10)),
-                                                item.date.hijri.month.en || '',
-                                                String(item.date.hijri.year),
-                                            ],
-                                        },
-                                    };
-                                    GLib.file_set_contents(hijriFile, JSON.stringify(hData));
-                                }
-                            }
-                        }
-                        saved = true;
-                    }
-
-                    if (saved) {
-                        this._todayScheduleCache?.clear();
-                        if (this._selectedCalDate) {
-                            const selYM = `${this._selectedCalDate.getFullYear()}-${String(this._selectedCalDate.getMonth() + 1).padStart(2, '0')}`;
-                            if (selYM === key) {
-                                this._updateCalendarDetail(this._selectedCalDate, activeConfig);
-                            }
-                        }
-                        const now = GLib.DateTime.new_now_local();
-                        if (now.format('%Y-%m') === key || now.add_days(1)?.format('%Y-%m') === key) {
-                            this._update();
+                    for (const item of parsed.data.jadwal) {
+                        if (item.date) {
+                            const dayFile = GLib.build_filenamev([cacheDir, `${item.date}.json`]);
+                            const dailyData = JSON.stringify({
+                                subuh: item.subuh,
+                                terbit: item.terbit,
+                                dhuha: item.dhuha || this._adjustTime(item.terbit, 20),
+                                dzuhur: item.dzuhur,
+                                ashar: item.ashar,
+                                maghrib: item.maghrib,
+                                isya: item.isya,
+                            });
+                            GLib.file_set_contents(dayFile, dailyData);
                         }
                     }
-                } finally {
-                    this._fetchingMonths?.delete(cacheDir);
+                    saved = true;
+                } else if (parsed?.code === 200 && Array.isArray(parsed.data)) {
+                    const monthFile = GLib.build_filenamev([cacheDir, 'month.json']);
+                    GLib.file_set_contents(monthFile, rawText);
+
+                    const cleanTime = (t) => t ? t.split(' ')[0].substring(0, 5) : '--:--';
+
+                    const firstMeta = parsed.data[0]?.meta;
+                    if (firstMeta && this._isValidCoords(firstMeta.latitude, firstMeta.longitude)) {
+                        this._saveQiblaCoords(config, firstMeta.latitude, firstMeta.longitude);
+                    }
+
+                    for (const item of parsed.data) {
+                        if (item.date && item.date.gregorian && item.date.gregorian.date) {
+                            const parts = item.date.gregorian.date.split('-');
+                            const ymd = `${parts[2]}-${parts[1]}-${parts[0]}`;
+                            const dayFile = GLib.build_filenamev([cacheDir, `${ymd}.json`]);
+                            const terbitStr = cleanTime(item.timings.Sunrise);
+                            const dailyData = JSON.stringify({
+                                subuh: cleanTime(item.timings.Fajr),
+                                terbit: terbitStr,
+                                dhuha: this._adjustTime(terbitStr, 20),
+                                dzuhur: cleanTime(item.timings.Dhuhr),
+                                ashar: cleanTime(item.timings.Asr),
+                                maghrib: cleanTime(item.timings.Maghrib),
+                                isya: cleanTime(item.timings.Isha),
+                            });
+                            GLib.file_set_contents(dayFile, dailyData);
+
+                            if (item.date.hijri) {
+                                const hijriCacheDir = GLib.build_filenamev([cacheBase, 'hijri']);
+                                GLib.mkdir_with_parents(hijriCacheDir, 0o755);
+                                const hijriFile = GLib.build_filenamev([hijriCacheDir, `${ymd}-0.json`]);
+                                const hData = {
+                                    status: true,
+                                    data: {
+                                        date: [
+                                            `${item.date.hijri.year}-${String(item.date.hijri.month.number).padStart(2, '0')}-${String(item.date.hijri.day).padStart(2, '0')}`,
+                                            String(parseInt(item.date.hijri.day, 10)),
+                                            item.date.hijri.month.en || '',
+                                            String(item.date.hijri.year),
+                                        ],
+                                    },
+                                };
+                                GLib.file_set_contents(hijriFile, JSON.stringify(hData));
+                            }
+                        }
+                    }
+                    saved = true;
                 }
-            },
-            () => {
+
+                if (saved) {
+                    this._todayScheduleCache?.clear();
+                    if (this._selectedCalDate) {
+                        const selYM = `${this._selectedCalDate.getFullYear()}-${String(this._selectedCalDate.getMonth() + 1).padStart(2, '0')}`;
+                        if (selYM === key) {
+                            this._updateCalendarDetail(this._selectedCalDate, activeConfig);
+                        }
+                    }
+                    const now = GLib.DateTime.new_now_local();
+                    if (now.format('%Y-%m') === key || now.add_days(1)?.format('%Y-%m') === key) {
+                        this._update();
+                    }
+                }
+            } finally {
                 this._fetchingMonths?.delete(cacheDir);
             }
-        );
+
+            if (!saved && !triedFallback && !this._isDestroyed) {
+                const activeConfig = this._readConfigFile();
+                if (this._getScheduleCacheBase(activeConfig) === cacheBase) {
+                    handleFailure();
+                }
+            }
+        };
+
+        const readCachedCoords = () => {
+            try {
+                const qFile = GLib.build_filenamev([this._getCacheBase(), `qibla-${this._getQiblaFileKey(config)}.json`]);
+                if (GLib.file_test(qFile, GLib.FileTest.EXISTS)) {
+                    const [ok, bytes] = GLib.file_get_contents(qFile);
+                    if (ok) {
+                        const parsed = JSON.parse(new TextDecoder().decode(bytes));
+                        if (this._isValidCoords(parsed.lat, parsed.lon)) {
+                            return {lat: parsed.lat, lon: parsed.lon};
+                        }
+                    }
+                }
+            } catch (e) {}
+            return null;
+        };
+
+        const handleFailure = () => {
+            if (isIndo && !triedFallback) {
+                // MyQuran gagal: coba Aladhan (metode 20 = Kemenag) memakai koordinat
+                // cache bila ada, atau nama kota + Indonesia.
+                triedFallback = true;
+                this._fetchingMonths?.add(cacheDir);
+                const coords = readCachedCoords();
+                let fallbackUrl;
+                if (coords) {
+                    fallbackUrl = `https://api.aladhan.com/v1/calendar/${year}/${month}?latitude=${coords.lat}&longitude=${coords.lon}&method=20&school=${school}`;
+                } else {
+                    const city = encodeURIComponent((config.CITY_NAME || '').replace(/^(KAB\.|KOTA)\s+/i, '').trim() || 'Jakarta');
+                    fallbackUrl = `https://api.aladhan.com/v1/calendarByCity/${year}/${month}?city=${city}&country=Indonesia&method=20&school=${school}`;
+                }
+                this._httpGetJson(
+                    fallbackUrl,
+                    handleSuccess,
+                    () => {
+                        this._fetchingMonths?.delete(cacheDir);
+                    }
+                );
+                return;
+            }
+            this._fetchingMonths?.delete(cacheDir);
+        };
+
+        this._httpGetJson(url, handleSuccess, handleFailure);
     }
 
     _createCalendarCard(config, now) {
@@ -5342,7 +5505,8 @@ class SholatNextButton extends PanelMenu.Button {
             cardItem.add_child(carouselContainer);
             this._section.addMenuItem(cardItem);
 
-            // Pemilih lokasi cepat di bawah kartu (hanya bila ada lokasi tersimpan).
+            // Status offline (bila ada) lalu pemilih lokasi cepat di bawah kartu.
+            this._appendOfflineNotice(loc);
             this._appendLocationSwitcher(config, loc);
 
             // Submenu "Opsi Lainnya" removed completely:
@@ -5379,8 +5543,11 @@ class SholatNextButton extends PanelMenu.Button {
                 const humTxt = (classicWeather.humidity !== null && classicWeather.humidity !== undefined)
                     ? ` • ${classicWeather.humidity}%`
                     : '';
+                const weatherSource = classicWeather.stale
+                    ? `${classicWeather.source} · ${loc.weatherStale}`
+                    : classicWeather.source;
                 const weatherItem = new PopupMenu.PopupMenuItem(
-                    `${classicWeather.temp}°C • ${classicWeather.desc}${humTxt} (${classicWeather.source})`,
+                    `${classicWeather.temp}°C • ${classicWeather.desc}${humTxt} (${weatherSource})`,
                     { reactive: false, can_focus: false }
                 );
                 weatherItem.label.style = 'font-size: 0.82em; opacity: 0.80;';
@@ -5443,6 +5610,9 @@ class SholatNextButton extends PanelMenu.Button {
             }
 
             this._section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+            // Status offline (bila ada), lalu menu cepat: tunda, kalender, lokasi.
+            this._appendOfflineNotice(loc);
 
             // 4. Menu cepat: tunda pengingat, buka kalender, ganti lokasi.
             const quickSnoozeItem = new PopupMenu.PopupMenuItem(
