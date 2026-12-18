@@ -69,6 +69,7 @@ const Button = vm.runInNewContext(
             mkdir_with_parents() {},
             FileTest: { EXISTS: 1 },
             file_test: path => { fileTestCalls++; return flags.has(path) || files.has(path); },
+            file_read_link: () => '/usr/share/zoneinfo/Asia/Jakarta',
             file_get_contents: path => [files.has(path), Buffer.from(files.get(path) ?? '')],
             file_set_contents: (path, value) => {
                 flags.add(path);
@@ -827,6 +828,7 @@ assert.equal(notifications.length, 1);
     tb._lastTimezoneNotice = null;
     tb.applied = 0;
     tb._applySavedLocation = () => { tb.applied++; return true; };
+    assert.equal(tb._readSystemTimezone(), 'Asia/Jakarta');
 
     notifications.length = 0;
     const match = tb._handleTimezoneChange('Europe/London', config);

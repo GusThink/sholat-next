@@ -99,7 +99,7 @@ class SholatNextButton extends PanelMenu.Button {
         this._lastPanelOpacity = null;
         this._snoozeUntilMs = 0;
         this._applyingLocation = false;
-        this._lastTimezone = currentTimezone();
+        this._lastTimezone = this._readSystemTimezone();
         this._lastTimezoneNotice = null;
         this._lastTimezoneCheckUs = 0;
 
@@ -4118,6 +4118,28 @@ class SholatNextButton extends PanelMenu.Button {
         return result;
     }
 
+    // Zona waktu sistem dibaca dari /etc/localtime (symlink) atau /etc/timezone
+    // agar perubahan saat sesi berjalan terdeteksi; Intl bisa menyimpan cache.
+    _readSystemTimezone() {
+        try {
+            // GJS mengembalikan target symlink sebagai string (bukan [ok, target]).
+            const target = GLib.file_read_link('/etc/localtime');
+            if (typeof target === 'string' && target) {
+                const marker = 'zoneinfo/';
+                const idx = target.indexOf(marker);
+                if (idx !== -1) return target.slice(idx + marker.length);
+            }
+        } catch (e) {}
+        try {
+            const [ok, bytes] = GLib.file_get_contents('/etc/timezone');
+            if (ok) {
+                const text = new TextDecoder().decode(bytes).trim().split('\n')[0];
+                if (text) return text;
+            }
+        } catch (e) {}
+        return currentTimezone();
+    }
+
     // Deteksi perjalanan: zona waktu sistem berubah dan ada lokasi tersimpan yang
     // cocok. Pemeriksaan dibatasi sekali per menit agar tidak membebani tiap tick.
     _checkTimezoneChange(config = this._readConfigFile()) {
@@ -4125,7 +4147,7 @@ class SholatNextButton extends PanelMenu.Button {
         if (nowUs - (this._lastTimezoneCheckUs || 0) < 60 * 1000000) return null;
         this._lastTimezoneCheckUs = nowUs;
 
-        const timezone = currentTimezone();
+        const timezone = this._readSystemTimezone();
         if (!timezone) return null;
         if (!this._lastTimezone) {
             this._lastTimezone = timezone;

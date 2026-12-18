@@ -78,11 +78,13 @@ pemanggilan internal dan tes lama tidak berubah.
     `_saveCurrentLocation` memperbarui entri yang sama; `_applySavedLocation`
     menulis patch `location-mode`/kota/koordinat sekaligus dengan guard
     `_applyingLocation` agar handler GSettings tidak memicu rebuild berulang.
-14. **Deteksi zona waktu** memakai `Intl.DateTimeFormat().resolvedOptions().timeZone`
-    dan diperiksa maksimal sekali per menit di `_update`. Bila ada lokasi tersimpan
-    dengan zona waktu yang sama dan bukan lokasi aktif, `auto-switch-timezone`
-    menerapkannya lewat `GLib.idle_add`; bila dimatikan, pengguna diberi notifikasi
-    sekali per zona waktu. `timezone` disimpan per lokasi saat disimpan.
+14. **Deteksi zona waktu** membaca symlink `/etc/localtime` (fallback
+    `/etc/timezone`, lalu `Intl.DateTimeFormat().resolvedOptions().timeZone`)
+    maksimal sekali per menit di `_update`. Bila ada lokasi tersimpan dengan zona
+    waktu yang sama dan bukan lokasi aktif, `auto-switch-timezone` menerapkannya
+    lewat `GLib.idle_add`; bila dimatikan, pengguna diberi notifikasi sekali per
+    zona waktu. Auto-switch hanya dilakukan bila tepat satu kandidat cocok.
+    `timezone` disimpan per lokasi saat disimpan.
 
 ## Siklus hidup
 
