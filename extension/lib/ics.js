@@ -99,14 +99,14 @@ function eventBlock({ uid, dtstamp, start, duration = null, end = null, summary,
     return lines;
 }
 
-export function buildMonthIcs({
+// Kumpulkan deskriptor VEVENT untuk satu bulan. Dipakai oleh ekspor .ics
+// maupun sinkronisasi langsung ke GNOME Calendar (ECal).
+export function buildMonthEvents({
     cityName = '',
-    calendarName = '',
-    timezone = '',
-    days = [],
     labels = {},
     eventLabels = {},
     now = new Date(),
+    days = [],
 } = {}) {
     const names = {...DEFAULT_LABELS, ...labels};
     const evNames = {
@@ -117,15 +117,7 @@ export function buildMonthIcs({
     };
     const dtstamp = formatIcsUtc(now);
     const sortedDays = [...days].filter(day => day && day.date).sort((a, b) => a.date.localeCompare(b.date));
-    const lines = [
-        'BEGIN:VCALENDAR',
-        'VERSION:2.0',
-        'PRODID:-//Sholat Next//Prayer Calendar//ID',
-        'CALSCALE:GREGORIAN',
-        'METHOD:PUBLISH',
-        `X-WR-CALNAME:${escapeIcsText(calendarName || (cityName ? `Sholat Next — ${cityName}` : 'Sholat Next'))}`,
-    ];
-    if (timezone) lines.push(`X-WR-TIMEZONE:${escapeIcsText(timezone)}`);
+    const events = [];
 
     for (const day of sortedDays) {
         const imsak = isValidTime(day.imsak) ? day.imsak : '';
@@ -137,15 +129,16 @@ export function buildMonthIcs({
             const summary = key === 'dzuhur' && day.dzuhurLabel
                 ? day.dzuhurLabel
                 : (names[key] || key);
-            lines.push(...eventBlock({
+            // Event sholat sengaja zero-duration (DTSTART tanpa DURATION/DTEND)
+            // agar GNOME Calendar menampilkannya sebagai penanda waktu, bukan strip rentang.
+            events.push({
                 uid: `${day.date}-${key}@sholat-next`,
                 dtstamp,
                 start: localDateTime(day.date, day[key]),
-                duration: 'PT5M',
                 summary,
                 description,
                 location: cityName,
-            }));
+            });
         }
 
         const seen = new Set();
@@ -154,15 +147,49 @@ export function buildMonthIcs({
             if (!type || seen.has(type)) continue;
             seen.add(type);
             const label = (typeof ev === 'object' && ev.label) || evNames[type] || type;
-            lines.push(...eventBlock({
+            events.push({
                 uid: `${day.date}-event-${type}@sholat-next`,
                 dtstamp,
                 start: day.date,
                 end: nextDateYmd(day.date),
                 summary: label,
                 allDay: true,
-            }));
+            });
         }
+    }
+    return events;
+}
+
+export function formatVevent(event) {
+    return eventBlock(event).map(line => foldIcsLine(line)).join(CRLF);
+}
+
+export function buildMonthVevents(options = {}) {
+    return buildMonthEvents(options).map(formatVevent);
+}
+
+export function buildMonthIcs({
+    cityName = '',
+    calendarName = '',
+    timezone = '',
+    days = [],
+    labels = {},
+    eventLabels = {},
+    now = new Date(),
+} = {}) {
+    const events = buildMonthEvents({ cityName, labels, eventLabels, now, days });
+    const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Sholat Next//Prayer Calendar//ID',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        `X-WR-CALNAME:${escapeIcsText(calendarName || (cityName ? `Sholat Next — ${cityName}` : 'Sholat Next'))}`,
+    ];
+    if (timezone) lines.push(`X-WR-TIMEZONE:${escapeIcsText(timezone)}`);
+
+    for (const event of events) {
+        lines.push(...eventBlock(event));
     }
 
     lines.push('END:VCALENDAR');

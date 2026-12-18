@@ -15,7 +15,8 @@ extension/
 │   ├── i18n.js         # I18N, nama bulan Hijriah/Masehi, nama hari, getLocale()
 │   ├── time.js         # formatCountdownClock(), toMinutes(), adjustTime()
 │   ├── schedule.js     # Sumber cache jadwal, parser MyQuran/Aladhan, koreksi waktu
-│   ├── ics.js          # Pembuat iCalendar (.ics) jadwal sholat & hari penting
+│   ├── ics.js          # Pembuat iCalendar (.ics) & VEVENT jadwal sholat/hari penting
+│   ├── calendar-sync.js# Perencanaan sinkronisasi/hapus UID @sholat-next
 │   ├── qibla.js        # calculateQibla(), calculateDistanceKm(), validasi koordinat
 │   ├── weather.js      # Pemetaan BMKG/Open-Meteo, pencocokan wilayah, ringkasan
 │   ├── hijri.js        # Konversi Hijriah, penanda puasa, hari penting Islam
@@ -66,10 +67,15 @@ pemanggilan internal dan tes lama tidak berubah.
 10. **Warna aksen** dibaca dari `org.gnome.desktop.interface accent-color` bila
     tersedia (GNOME 47+); `lib/accent.js` memetakan nama aksen ke RGB untuk ring
     dan pill. Perubahan aksen hanya memicu repaint, bukan rebuild layout.
-11. **Menu cepat** (tunda, kalender, lokasi) dibangun di `_createQuickActions`
-    untuk mode Nusa dan sebagai item menu di mode klasik. Snooze disimpan di memori
-    dan `_checkNotifications` berhenti lebih awal selama tunda aktif. Durasi tunda
-    mengikuti `notif-snooze-minutes`.
+11. **Navigasi kartu & tunda**: `_createCardNavBar` menempatkan panah/titik
+    carousel di atas-tengah (dengan `CardNavLayout` khusus, karena `Clutter.BinLayout`
+    selalu memusatkan anak di GNOME 51) dan tombol sisi (gear,
+    Hari Ini, ikon tunda) secara konsisten pada ketiga kartu. Ikon tunda dibuat
+    `_createSnoozeButton`; snooze disimpan di memori dan `_checkNotifications`
+    berhenti lebih awal selama tunda aktif. Durasi tunda mengikuti
+    `notif-snooze-minutes`. Pintasan kalender/lokasi dan submenu lokasi di popover
+    dihapus; pengelolaannya ada di halaman preferensi. Mode klasik hanya
+    menyisakan item tunda di menu.
 12. **Notifikasi fleksibel**: `notif-pre-minutes` menggeser jendela pengingat dan
     key flag cache (`<tanggal>-<sholat>-<menit>min`). Mode Jangan Ganggu dibaca dari
     `org.gnome.desktop.notifications show-banners`; selama aktif notifikasi tidak
@@ -109,11 +115,24 @@ pemanggilan internal dan tes lama tidak berubah.
     peristiwa) dan label aksesibel ikut menyebut keduanya.
 18. **Ekspor .ics**: `lib/schedule.js` menyeragamkan parser MyQuran/Aladhan dan
     `lib/ics.js` membangun VEVENT sholat (Subuh berisi keterangan Imsak, Jumat
-    memakai label Jumat) serta all-day event Idul Fitri/Adha/Tarawih dengan
-    folding 75 oktet. Halaman preferensi menyediakan pilihan bulan/tahun,
+    memakai label Jumat) sebagai event zero-duration (DTSTART tanpa
+    DURATION/DTEND agar tidak tampil sebagai strip rentang di GNOME Calendar)
+    serta all-day event Idul Fitri/Adha/Tarawih dengan folding 75 oktet.
+    `buildMonthEvents`/`buildMonthVevents` dipakai bersama oleh ekspor berkas dan
+    sinkronisasi ECal. Halaman preferensi menyediakan pilihan bulan/tahun,
     ekspor via `Gtk.FileDialog`, dan tombol buka di aplikasi kalender default
     (`text/calendar`, GNOME Calendar) dari berkas di
     `~/.local/share/sholat-next/exports/`.
+19. **Sinkronisasi GNOME Calendar (ECal)**: preferensi memuat `gi://ECal` dan
+    `gi://EDataServer` secara dinamis, mendaftar kalender writable (kecuali
+    backend `contacts`), dan menyimpan pilihan di `calendar-source-uid`.
+    `lib/calendar-sync.js` (`planMonthSync`) memisahkan UID target menjadi
+    create/modify/remove berdasarkan awalan bulan; `create_objects_sync`,
+    `modify_objects_sync`, dan `remove_object_sync` dijalankan lewat
+    `ECal.Client`. Tombol Hapus memakai `findSholatUids` untuk membersihkan semua
+    acara berakhiran `@sholat-next` setelah dialog konfirmasi
+    `Adw.AlertDialog`. Referensi GObject di-null-kan lalu `System.gc()` dijalankan sinkron
+    agar proses preferensi keluar bersih.
 
 ## Siklus hidup
 

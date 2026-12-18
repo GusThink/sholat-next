@@ -258,7 +258,17 @@
     color: #ffffff;
 }
 
-.card-gear-btn {
+.card-nav-bar {
+    min-height: 28px;
+    margin-bottom: 6px;
+}
+
+.card-nav-side {
+    spacing: 4px;
+}
+
+.card-gear-btn,
+.card-snooze-btn {
     width: 24px;
     height: 24px;
     min-width: 24px;
@@ -269,12 +279,30 @@
     text-align: center;
 }
 
-.card-gear-icon {
+.card-gear-icon,
+.card-snooze-icon {
     icon-size: 14px;
     color: rgba(255, 255, 255, 0.80);
 }
 
-.card-gear-btn:hover .card-gear-icon {
+.card-gear-btn:hover .card-gear-icon,
+.card-snooze-btn:hover .card-snooze-icon {
+    color: #ffffff;
+}
+
+.card-snooze-active {
+    background-color: rgba(53, 132, 228, 0.28);
+}
+
+.card-snooze-active .card-snooze-icon {
+    color: #62a0ea;
+}
+
+.card-snooze-active:hover {
+    background-color: rgba(53, 132, 228, 0.40);
+}
+
+.card-snooze-active:hover .card-snooze-icon {
     color: #ffffff;
 }
 
@@ -603,11 +631,13 @@
     color: #1e2024;
 }
 
-.nusa-card-light .card-gear-icon {
+.nusa-card-light .card-gear-icon,
+.nusa-card-light .card-snooze-icon {
     color: rgba(30, 32, 36, 0.78);
 }
 
-.nusa-card-light .card-gear-btn:hover .card-gear-icon {
+.nusa-card-light .card-gear-btn:hover .card-gear-icon,
+.nusa-card-light .card-snooze-btn:hover .card-snooze-icon {
     color: #1e2024;
 }
 
@@ -774,9 +804,9 @@
    ukuran tombol tidak bergeser seperti bila memakai border. */
 .card-nav-btn:focus,
 .card-gear-btn:focus,
+.card-snooze-btn:focus,
 .card-arrow-btn:focus,
 .card-dot-btn:focus,
-.card-quick-btn:focus,
 .calendar-date-cell:focus,
 .calendar-nav-arrow-btn:focus,
 .nusa-qibla-btn:focus,
@@ -784,31 +814,12 @@
     box-shadow: 0 0 0 2px #62a0ea;
 }
 
-/* Menu cepat di bawah carousel (tunda pengingat, kalender, lokasi). */
-.card-quick-row {
-    spacing: 8px;
-    margin: 4px 4px 8px 4px;
+.nusa-card-light .card-snooze-active {
+    background-color: rgba(28, 113, 216, 0.16);
 }
 
-.card-quick-btn {
-    border-radius: 999px;
-    padding: 4px 14px;
-    font-size: 0.85em;
-    background-color: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-}
-
-.card-quick-btn:hover {
-    background-color: rgba(255, 255, 255, 0.14);
-}
-
-.nusa-card-light .card-quick-btn {
-    background-color: rgba(0, 0, 0, 0.05);
-    border-color: rgba(0, 0, 0, 0.14);
-}
-
-.nusa-card-light .card-quick-btn:hover {
-    background-color: rgba(0, 0, 0, 0.10);
+.nusa-card-light .card-snooze-active .card-snooze-icon {
+    color: #1c71d8;
 }
 
 /* Palet kontras tinggi dipasang dari org.gnome.desktop.a11y.interface high-contrast.
@@ -843,9 +854,9 @@
 
 .sholat-high-contrast .card-nav-btn:focus,
 .sholat-high-contrast .card-gear-btn:focus,
+.sholat-high-contrast .card-snooze-btn:focus,
 .sholat-high-contrast .card-arrow-btn:focus,
 .sholat-high-contrast .card-dot-btn:focus,
-.sholat-high-contrast .card-quick-btn:focus,
 .sholat-high-contrast .calendar-date-cell:focus,
 .sholat-high-contrast .calendar-nav-arrow-btn:focus,
 .sholat-high-contrast .nusa-qibla-btn:focus,
@@ -853,8 +864,8 @@
     box-shadow: 0 0 0 3px #ffffff;
 }
 
-.sholat-high-contrast .card-quick-btn {
+.sholat-high-contrast .card-snooze-btn {
     background-color: #000000;
-    border-color: #ffffff;
+    border: 1px solid #ffffff;
     color: #ffffff;
 }

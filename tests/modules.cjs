@@ -7,7 +7,7 @@ function load(files, exports) {
     const list = Array.isArray(files) ? files : [files];
     const src = list.map(f => loadLibSource(f)).join('\n');
     return vm.runInNewContext(`${src}\n;({${exports.join(', ')}})`, {
-        Intl, Date, Math, Number, String, Array, Object, JSON,
+        Intl, Date, Math, Number, String, Array, Object, JSON, Set, Map,
         isNaN, parseInt, RegExp, console,
     });
 }
@@ -363,8 +363,10 @@ function load(files, exports) {
 {
     const {
         escapeIcsText, foldIcsLine, compactDate, nextDateYmd, formatIcsUtc, buildMonthIcs,
+        buildMonthEvents, buildMonthVevents, formatVevent,
     } = load('ics.js', [
         'escapeIcsText', 'foldIcsLine', 'compactDate', 'nextDateYmd', 'formatIcsUtc', 'buildMonthIcs',
+        'buildMonthEvents', 'buildMonthVevents', 'formatVevent',
     ]);
 
     assert.equal(escapeIcsText('a,b;c\\d\ne'), 'a\\,b\\;c\\\\d\\ne');
@@ -414,12 +416,79 @@ function load(files, exports) {
     assert.ok(ics.includes('DTSTART;VALUE=DATE:20261231'));
     assert.ok(ics.includes('DTEND;VALUE=DATE:20270101'));
     assert.ok(ics.includes('SUMMARY:Tarawih'));
+    // Event sholat harus zero-duration: tanpa DURATION/DTEND agar tidak tampil
+    // sebagai strip rentang waktu di GNOME Calendar.
+    assert.ok(!ics.includes('DURATION:'), 'event sholat tidak boleh punya DURATION');
+    const veventBlocks = ics.split('BEGIN:VEVENT').slice(1).map(block => block.split('END:VEVENT')[0]);
+    assert.equal(veventBlocks.length, 6);
+    for (const block of veventBlocks.slice(0, 5)) {
+        assert.ok(block.includes('DTSTART:'), 'event sholat punya DTSTART');
+        assert.ok(!block.includes('DTEND'), 'event sholat tidak punya DTEND');
+        assert.ok(!block.includes('DURATION'), 'event sholat tidak punya DURATION');
+    }
+    assert.ok(veventBlocks[5].includes('DTEND;VALUE=DATE:20270101'), 'event all-day tetap punya DTEND');
     for (const line of ics.split('\r\n')) {
         assert.ok(Buffer.byteLength(line, 'utf8') <= 75, `baris ICS terlalu panjang: ${line}`);
     }
 
+    const eventOptions = {
+        cityName: 'Jakarta',
+        now: new Date(Date.UTC(2026, 11, 31, 0, 0, 0)),
+        days: [{
+            date: '2026-12-31', imsak: '04:25', subuh: '04:35', dzuhur: '12:08',
+            ashar: '15:34', maghrib: '18:16', isya: '19:30',
+            events: [{ type: 'tarawih', label: 'Tarawih' }],
+        }],
+        labels: {
+            subuh: 'Subuh', dzuhur: 'Dzuhur', ashar: 'Ashar',
+            maghrib: 'Maghrib', isya: 'Isya', imsak: 'Imsak',
+        },
+    };
+    const events = buildMonthEvents(eventOptions);
+    assert.equal(events.length, 6);
+    assert.equal(events[0].uid, '2026-12-31-subuh@sholat-next');
+    assert.equal(events[0].duration, undefined);
+    assert.equal(events[5].allDay, true);
+    const vevents = buildMonthVevents(eventOptions);
+    assert.equal(vevents.length, 6);
+    assert.ok(vevents[0].startsWith('BEGIN:VEVENT\r\n'));
+    assert.ok(vevents[0].endsWith('END:VEVENT'));
+    assert.ok(formatVevent(events[0]).includes('UID:2026-12-31-subuh@sholat-next'));
+    assert.ok(!formatVevent(events[0]).includes('DURATION'));
+
     const empty = buildMonthIcs({ days: [] });
     assert.ok(empty.includes('BEGIN:VCALENDAR') && !empty.includes('BEGIN:VEVENT'));
+}
+
+// ---------- lib/calendar-sync.js ----------
+{
+    const { isSholatUid, findSholatUids, planMonthSync } =
+        load('calendar-sync.js', ['isSholatUid', 'findSholatUids', 'planMonthSync']);
+
+    assert.equal(isSholatUid('2027-01-17-dzuhur@sholat-next'), true);
+    assert.equal(isSholatUid('rapat@example.com'), false);
+    assert.equal(isSholatUid(null), false);
+    assert.deepEqual(
+        Array.from(findSholatUids(['a@x', '2027-01-17-dzuhur@sholat-next', '2027-01-17-dzuhur@sholat-next', 'b@sholat-next'])),
+        ['2027-01-17-dzuhur@sholat-next', 'b@sholat-next']
+    );
+
+    const plan = planMonthSync({
+        existingUids: [
+            'rapat@example.com',
+            '2027-01-17-dzuhur@sholat-next', // akan ditimpa
+            '2027-01-18-subuh@sholat-next', // lama, tidak ada di target -> dihapus
+            '2027-02-01-subuh@sholat-next', // bulan lain -> dipertahankan
+        ],
+        targetUids: [
+            '2027-01-17-dzuhur@sholat-next',
+            '2027-01-17-ashar@sholat-next',
+        ],
+        monthPrefix: '2027-01',
+    });
+    assert.deepEqual(Array.from(plan.toModify), ['2027-01-17-dzuhur@sholat-next']);
+    assert.deepEqual(Array.from(plan.toCreate), ['2027-01-17-ashar@sholat-next']);
+    assert.deepEqual(Array.from(plan.toRemove), ['2027-01-18-subuh@sholat-next']);
 }
 
 // ---------- lib/hijri.js + lib/i18n.js ----------

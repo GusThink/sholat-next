@@ -40,6 +40,62 @@ import {Backoff, isRetryableStatus, retryDelayMs, RETRY_MAX_ATTEMPTS} from './li
 
 const CairoCtx = (typeof globalThis !== 'undefined' && globalThis.__sholatCairo) || Cairo;
 
+// Tata letak baris navigasi kartu: tiga anak (sisi awal, titik carousel, sisi
+// akhir). Titik selalu di tengah; anak ber-x_align START/END menempel tepi.
+// Clutter.BinLayout di GNOME 51 selalu memusatkan anak sehingga tidak dipakai.
+class CardNavLayout extends Clutter.LayoutManager {
+    static {
+        GObject.registerClass(this);
+    }
+
+    vfunc_get_preferred_width(container, forHeight) {
+        let min = 0;
+        let nat = 0;
+        for (const child of container.get_children()) {
+            if (!child.visible) continue;
+            const [cmin, cnat] = child.get_preferred_width(forHeight);
+            min = Math.max(min, cmin);
+            nat = Math.max(nat, cnat);
+        }
+        return [min, nat];
+    }
+
+    vfunc_get_preferred_height(container, forWidth) {
+        let min = 0;
+        let nat = 0;
+        for (const child of container.get_children()) {
+            if (!child.visible) continue;
+            const [cmin, cnat] = child.get_preferred_height(forWidth);
+            min = Math.max(min, cmin);
+            nat = Math.max(nat, cnat);
+        }
+        return [min, nat];
+    }
+
+    vfunc_allocate(container, box) {
+        const allocWidth = box.x2 - box.x1;
+        const allocHeight = box.y2 - box.y1;
+        const childBox = new Clutter.ActorBox();
+        for (const child of container.get_children()) {
+            if (!child.visible) continue;
+            const [, natW] = child.get_preferred_width(allocHeight);
+            const [, natH] = child.get_preferred_height(natW);
+            const w = Math.min(natW, allocWidth);
+            const h = Math.min(natH, allocHeight);
+            let x;
+            if (child.x_align === Clutter.ActorAlign.START) x = 0;
+            else if (child.x_align === Clutter.ActorAlign.END) x = allocWidth - w;
+            else x = Math.round((allocWidth - w) / 2);
+            const y = Math.round((allocHeight - h) / 2);
+            childBox.x1 = box.x1 + x;
+            childBox.y1 = box.y1 + y;
+            childBox.x2 = childBox.x1 + w;
+            childBox.y2 = childBox.y1 + h;
+            child.allocate(childBox);
+        }
+    }
+}
+
 class SholatNextButton extends PanelMenu.Button {
     static {
         GObject.registerClass(this);
@@ -2680,6 +2736,11 @@ class SholatNextButton extends PanelMenu.Button {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
+        // Navigasi carousel selalu di posisi yang sama (atas tengah) di semua kartu.
+        cardBox.add_child(this._createCardNavBar(0, isRtl, {
+            end: [this._createSnoozeButton(config, loc), this._createGearButton(loc)],
+        }));
+
         const dayName = loc.dayNames[now.get_day_of_week() % 7];
         const mName = isRtl ? loc.gregorianMonths[now.get_month()] : loc.gregorianMonths[now.get_month()].substring(0, 3);
         const masehiStr = `${dayName} ${now.get_day_of_month()} ${mName} ${now.get_year()}`;
@@ -2780,17 +2841,10 @@ class SholatNextButton extends PanelMenu.Button {
             x_align: isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END,
         });
 
-        const headerBtnRow = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            y_align: Clutter.ActorAlign.CENTER,
-            x_align: isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END,
-        });
-
         const dateLabel = new St.Label({
             text: `${masehiStr}  ${timeStr}`,
             style_class: 'nusa-header-date',
             x_align: isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END,
-            style: 'margin-top: 4px;',
         });
         this._cardHeaderDateLabel = dateLabel;
 
@@ -2861,51 +2915,13 @@ class SholatNextButton extends PanelMenu.Button {
             x_align: isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END,
         }) : null;
 
-        const calSwitchBtn = new St.Button({
-            label: loc.calendarBtn,
-            style_class: 'card-nav-btn',
-            y_align: Clutter.ActorAlign.CENTER,
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-        });
-        calSwitchBtn.connect('clicked', () => {
-            this._setCardIndex(1);
-        });
-        this._setA11yName(calSwitchBtn, loc.a11y.calendar);
-
-        const gearBtn = new St.Button({
-            style_class: 'card-nav-btn card-gear-btn',
-            y_align: Clutter.ActorAlign.CENTER,
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-            style: isRtl ? 'margin-right: 6px;' : 'margin-left: 6px;',
-        });
-        gearBtn.set_child(new St.Icon({
-            icon_name: 'emblem-system-symbolic',
-            icon_size: 14,
-            style_class: 'card-gear-icon',
-        }));
-        gearBtn.connect('clicked', () => {
-            this.menu.close();
-            this._openSettings();
-        });
-        this._setA11yName(gearBtn, loc.a11y.settings);
-
         if (isRtl) {
-            headerBtnRow.add_child(gearBtn);
-            headerBtnRow.add_child(calSwitchBtn);
-            rightHeaderBox.add_child(headerBtnRow);
             rightHeaderBox.add_child(dateLabel);
             if (weatherBtn) rightHeaderBox.add_child(weatherBtn);
             if (weatherSubLabel) rightHeaderBox.add_child(weatherSubLabel);
             headerRow.add_child(rightHeaderBox);
             headerRow.add_child(titleBox);
         } else {
-            headerBtnRow.add_child(calSwitchBtn);
-            headerBtnRow.add_child(gearBtn);
-            rightHeaderBox.add_child(headerBtnRow);
             rightHeaderBox.add_child(dateLabel);
             if (weatherBtn) rightHeaderBox.add_child(weatherBtn);
             if (weatherSubLabel) rightHeaderBox.add_child(weatherSubLabel);
@@ -3358,16 +3374,12 @@ class SholatNextButton extends PanelMenu.Button {
 
         cardBox.add_child(middleRow);
 
-        // 3. Footer: Hijri Date & Moon Phase Icon + Carousel Navigation
+        // 3. Footer: Hijri Date & Moon Phase Icon
         const footerRow = new St.BoxLayout({
             orientation: Clutter.Orientation.HORIZONTAL,
             style: 'margin-top: 12px;',
             y_align: Clutter.ActorAlign.CENTER,
         });
-
-        const dotsBox = this._createCarouselDots(0, isRtl);
-        dotsBox.x_align = isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END;
-        dotsBox.x_expand = true;
 
         if (hijri) {
             // Miniature Moon Phase Drawing (22x22)
@@ -3402,16 +3414,12 @@ class SholatNextButton extends PanelMenu.Button {
             hBox.add_child(phaseLab);
 
             if (isRtl) {
-                footerRow.add_child(dotsBox);
                 footerRow.add_child(hBox);
                 footerRow.add_child(moonIconArea);
             } else {
                 footerRow.add_child(moonIconArea);
                 footerRow.add_child(hBox);
-                footerRow.add_child(dotsBox);
             }
-        } else {
-            footerRow.add_child(dotsBox);
         }
 
         cardBox.add_child(footerRow);
@@ -3422,6 +3430,98 @@ class SholatNextButton extends PanelMenu.Button {
     // ========================================================
     // CAROUSEL, COMPASS & CALENDAR METHODS
     // ========================================================
+    // Baris navigasi kartu: panah + titik carousel selalu di tengah-atas, tombol
+    // tambahan di sisi kiri/kanan. Dipakai ketiga kartu agar posisinya konsisten.
+    _createCardNavBar(activeIdx, isRtl, opts = {}) {
+        const row = new St.Widget({
+            layout_manager: new CardNavLayout(),
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'card-nav-bar',
+        });
+
+        const makeSide = (items, align) => {
+            const box = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                y_align: Clutter.ActorAlign.CENTER,
+                x_align: align,
+                style_class: 'card-nav-side',
+            });
+            const ordered = isRtl ? [...items].reverse() : items;
+            for (const item of ordered) box.add_child(item);
+            return box;
+        };
+
+        const startBox = makeSide(opts.start || [], isRtl ? Clutter.ActorAlign.END : Clutter.ActorAlign.START);
+        const endBox = makeSide(opts.end || [], isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END);
+        startBox.x_align = isRtl ? Clutter.ActorAlign.END : Clutter.ActorAlign.START;
+        startBox.y_align = Clutter.ActorAlign.CENTER;
+        endBox.x_align = isRtl ? Clutter.ActorAlign.START : Clutter.ActorAlign.END;
+        endBox.y_align = Clutter.ActorAlign.CENTER;
+
+        const dotsBox = this._createCarouselDots(activeIdx, isRtl);
+        dotsBox.x_align = Clutter.ActorAlign.CENTER;
+        dotsBox.y_align = Clutter.ActorAlign.CENTER;
+
+        row.add_child(startBox);
+        row.add_child(endBox);
+        row.add_child(dotsBox);
+        return row;
+    }
+
+    _createGearButton(loc) {
+        const gearBtn = new St.Button({
+            style_class: 'card-nav-btn card-gear-btn',
+            y_align: Clutter.ActorAlign.CENTER,
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+        });
+        gearBtn.set_child(new St.Icon({
+            icon_name: 'emblem-system-symbolic',
+            icon_size: 14,
+            style_class: 'card-gear-icon',
+        }));
+        gearBtn.connect('clicked', () => {
+            this.menu.close();
+            this._openSettings();
+        });
+        this._setA11yName(gearBtn, loc.a11y.settings);
+        return gearBtn;
+    }
+
+    // Tombol tunda kecil di dalam kartu (menggantikan baris pintasan bawah kartu).
+    _createSnoozeButton(config, loc) {
+        const snoozeMinutes = this._getSnoozeMinutes(config);
+        const btn = new St.Button({
+            style_class: 'card-nav-btn card-snooze-btn',
+            y_align: Clutter.ActorAlign.CENTER,
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+        });
+        const icon = new St.Icon({
+            icon_name: 'alarm-symbolic',
+            icon_size: 14,
+            style_class: 'card-snooze-icon',
+        });
+        btn.set_child(icon);
+        const sync = () => {
+            const active = this._isSnoozed();
+            const label = active ? loc.quickUnsnooze : loc.quickSnooze(snoozeMinutes);
+            icon.icon_name = active ? 'notifications-disabled-symbolic' : 'alarm-symbolic';
+            if (active) btn.add_style_class_name('card-snooze-active');
+            else btn.remove_style_class_name('card-snooze-active');
+            this._setA11yName(btn, label);
+        };
+        sync();
+        btn.connect('clicked', () => {
+            this._toggleSnooze(snoozeMinutes);
+            sync();
+        });
+        return btn;
+    }
+
     _createCarouselDots(activeIdx, isRtl) {
         const loc = getLocale(this._readConfigFile());
         const navBox = new St.BoxLayout({
@@ -3717,82 +3817,10 @@ class SholatNextButton extends PanelMenu.Button {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
-        // 1. Top Carousel Navigation Row
-        const topNavRow = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-            style: 'margin-bottom: 10px;',
-        });
-
-        const prayerSwitchBtn = new St.Button({
-            label: loc.prayerBtn,
-            style_class: 'card-nav-btn',
-            y_align: Clutter.ActorAlign.CENTER,
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-        });
-        prayerSwitchBtn.connect('clicked', () => {
-            this._setCardIndex(0);
-        });
-        this._setA11yName(prayerSwitchBtn, loc.a11y.prayerCard);
-
-        const dotsBox = this._createCarouselDots(2, isRtl);
-        dotsBox.x_expand = true;
-        dotsBox.x_align = Clutter.ActorAlign.CENTER;
-
-        const rightNavBox = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-
-        const calSwitchBtn = new St.Button({
-            label: loc.calendarBtn,
-            style_class: 'card-nav-btn',
-            y_align: Clutter.ActorAlign.CENTER,
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-        });
-        calSwitchBtn.connect('clicked', () => {
-            this._setCardIndex(1);
-        });
-        this._setA11yName(calSwitchBtn, loc.a11y.calendar);
-
-        const qiblaGearBtn = new St.Button({
-            style_class: 'card-nav-btn card-gear-btn',
-            y_align: Clutter.ActorAlign.CENTER,
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-            style: isRtl ? 'margin-right: 6px;' : 'margin-left: 6px;',
-        });
-        qiblaGearBtn.set_child(new St.Icon({
-            icon_name: 'emblem-system-symbolic',
-            icon_size: 14,
-            style_class: 'card-gear-icon',
+        // 1. Navigasi carousel (posisi sama di semua kartu)
+        cardBox.add_child(this._createCardNavBar(2, isRtl, {
+            end: [this._createGearButton(loc)],
         }));
-        qiblaGearBtn.connect('clicked', () => {
-            this.menu.close();
-            this._openSettings();
-        });
-        this._setA11yName(qiblaGearBtn, loc.a11y.settings);
-
-        if (isRtl) {
-            rightNavBox.add_child(qiblaGearBtn);
-            rightNavBox.add_child(calSwitchBtn);
-            topNavRow.add_child(rightNavBox);
-            topNavRow.add_child(dotsBox);
-            topNavRow.add_child(prayerSwitchBtn);
-        } else {
-            rightNavBox.add_child(calSwitchBtn);
-            rightNavBox.add_child(qiblaGearBtn);
-            topNavRow.add_child(prayerSwitchBtn);
-            topNavRow.add_child(dotsBox);
-            topNavRow.add_child(rightNavBox);
-        }
-        cardBox.add_child(topNavRow);
 
         // 2. Main Split Body: Compass Dial | Details & Stats
         const bodyRow = new St.BoxLayout({
@@ -4110,63 +4138,6 @@ class SholatNextButton extends PanelMenu.Button {
         return true;
     }
 
-    // Menu cepat di bawah carousel: tunda pengingat, buka kalender, atau ganti lokasi.
-    // Tombol teks (bukan ikon) agar langsung terbaca pembaca layar dan tetap jelas
-    // pada mode kontras tinggi.
-    _createQuickActions(info) {
-        const { config } = info;
-        const loc = getLocale(config);
-        const isRtl = (config.LANGUAGE === 'ar');
-        const snoozeMinutes = this._getSnoozeMinutes(config);
-        const row = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            x_align: Clutter.ActorAlign.CENTER,
-            style_class: 'card-quick-row',
-        });
-
-        const snoozeBtn = new St.Button({
-            label: this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze(snoozeMinutes),
-            style_class: 'card-quick-btn',
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-        });
-        snoozeBtn.connect('clicked', () => {
-            this._toggleSnooze(snoozeMinutes);
-            snoozeBtn.label = this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze(snoozeMinutes);
-            this._setA11yName(snoozeBtn, snoozeBtn.label);
-        });
-
-        const calendarBtn = new St.Button({
-            label: loc.quickCalendar,
-            style_class: 'card-quick-btn',
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-        });
-        calendarBtn.connect('clicked', () => this._setCardIndex(1));
-
-        const locationBtn = new St.Button({
-            label: loc.quickLocation,
-            style_class: 'card-quick-btn',
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-        });
-        locationBtn.connect('clicked', () => {
-            this.menu.close();
-            this._openSettings();
-        });
-
-        const children = [snoozeBtn, calendarBtn, locationBtn];
-        if (isRtl) children.reverse();
-        for (const btn of children) {
-            this._setA11yName(btn, btn.label);
-            row.add_child(btn);
-        }
-        return row;
-    }
-
     _isSnoozed() {
         return this._snoozeUntilMs > Date.now();
     }
@@ -4226,32 +4197,6 @@ class SholatNextButton extends PanelMenu.Button {
     _notifyLocation(title, body) {
         if (this._isDndActive()) return;
         Main.notify(title, body);
-    }
-
-    _switchSavedLocation(entry) {
-        const config = this._readConfigFile();
-        if (!this._applySavedLocation(entry)) return;
-        const loc = getLocale(config);
-        this._notifyLocation(loc.locationSwitchedTitle, loc.locationSwitchedBody(entry.label));
-        if (this.menu?.isOpen) this.menu.close();
-    }
-
-    _saveCurrentLocationAndNotify(config = this._readConfigFile()) {
-        const loc = getLocale(config);
-        const result = this._saveCurrentLocation(config);
-        if (!result) return null;
-        if (result.full) {
-            this._notifyLocation(loc.savedLocations, loc.locationFullBody);
-        } else if (result.entry) {
-            this._notifyLocation(
-                loc.locationSavedTitle,
-                result.updated
-                    ? loc.locationUpdatedBody(result.entry.label)
-                    : loc.locationSavedBody(result.entry.label)
-            );
-        }
-        this._buildMenu();
-        return result;
     }
 
     // Zona waktu sistem dibaca dari /etc/localtime (symlink) atau /etc/timezone
@@ -4331,42 +4276,6 @@ class SholatNextButton extends PanelMenu.Button {
         return match;
     }
 
-    // Submenu lokasi tersimpan: pilih cepat, simpan lokasi aktif, atau buka pengaturan.
-    _appendLocationSwitcher(config, loc, force = false) {
-        const saved = this._getSavedLocations(config);
-        if (!saved.length && !force) return null;
-
-        const submenu = new PopupMenu.PopupSubMenuMenuItem(loc.savedLocations);
-        this._setA11yName(submenu, loc.savedLocations);
-
-        const currentEntry = createLocation(config, '', 'current', '');
-        for (const entry of saved) {
-            const isCurrent = currentEntry ? sameLocation(entry, currentEntry) : false;
-            const item = new PopupMenu.PopupMenuItem(`${isCurrent ? '● ' : ''}${entry.label}`);
-            if (isCurrent) item.setSensitive(false);
-            item.connect('activate', () => this._switchSavedLocation(entry));
-            submenu.menu.addMenuItem(item);
-        }
-
-        if (saved.length) submenu.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-
-        const saveItem = new PopupMenu.PopupMenuItem(loc.saveCurrentLocation);
-        saveItem.connect('activate', () => this._saveCurrentLocationAndNotify(config));
-        submenu.menu.addMenuItem(saveItem);
-
-        const manageItem = new PopupMenu.PopupMenuItem(loc.manageLocations);
-        manageItem.connect('activate', () => {
-            this.menu.close();
-            this._openSettings();
-        });
-        submenu.menu.addMenuItem(manageItem);
-
-        this._section.addMenuItem(submenu);
-        return submenu;
-    }
-
-    // Tunda/aktifkan kembali pengingat. Disimpan di memori; setelah GNOME Shell
-    // dimulai ulang pengingat otomatis aktif kembali (default aman).
     _toggleSnooze(minutes = 30) {
         const loc = getLocale(this._readConfigFile());
         const dnd = this._isDndActive();
@@ -4432,7 +4341,6 @@ class SholatNextButton extends PanelMenu.Button {
             viewportClip.add_child(page);
         });
         carouselShell.add_child(viewportClip);
-        carouselShell.add_child(this._createQuickActions(info));
 
         // 1. PanGesture (GNOME 49-51): handles BOTH touchscreen swipe and mouse drag 1:1
         if (typeof Clutter.PanGesture === 'function' && Clutter.PanAxis) {
@@ -4846,38 +4754,7 @@ class SholatNextButton extends PanelMenu.Button {
         if (!this._calMonth) this._calMonth = now.get_month();
         if (!this._selectedCalDate) this._selectedCalDate = new Date();
 
-        // 1. Top Carousel Navigation Row
-        const topNavRow = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-            style: 'margin-bottom: 6px;',
-        });
-
-        const prayerSwitchBtn = new St.Button({
-            label: loc.prayerBtn,
-            style_class: 'card-nav-btn',
-            y_align: Clutter.ActorAlign.CENTER,
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-        });
-        prayerSwitchBtn.connect('clicked', () => {
-            this._setCardIndex(0);
-        });
-        this._setA11yName(prayerSwitchBtn, loc.a11y.prayerCard);
-
-        // Center dots
-        const dotsBox = this._createCarouselDots(1, isRtl);
-        dotsBox.x_expand = true;
-        dotsBox.x_align = Clutter.ActorAlign.CENTER;
-
-        // Right/Left "Hari Ini" button + Gear button
-        const rightNavBox = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-
+        // 1. Navigasi carousel (posisi sama di semua kartu)
         const todayBtn = new St.Button({
             label: loc.todayBtn,
             style_class: 'card-nav-btn',
@@ -4895,40 +4772,10 @@ class SholatNextButton extends PanelMenu.Button {
         });
         this._setA11yName(todayBtn, loc.a11y.today);
 
-        const calGearBtn = new St.Button({
-            style_class: 'card-nav-btn card-gear-btn',
-            y_align: Clutter.ActorAlign.CENTER,
-            can_focus: true,
-            reactive: true,
-            track_hover: true,
-            style: isRtl ? 'margin-right: 6px;' : 'margin-left: 6px;',
-        });
-        calGearBtn.set_child(new St.Icon({
-            icon_name: 'emblem-system-symbolic',
-            icon_size: 14,
-            style_class: 'card-gear-icon',
+        cardBox.add_child(this._createCardNavBar(1, isRtl, {
+            start: [todayBtn],
+            end: [this._createGearButton(loc)],
         }));
-        calGearBtn.connect('clicked', () => {
-            this.menu.close();
-            this._openSettings();
-        });
-        this._setA11yName(calGearBtn, loc.a11y.settings);
-
-        if (isRtl) {
-            rightNavBox.add_child(calGearBtn);
-            rightNavBox.add_child(todayBtn);
-            topNavRow.add_child(rightNavBox);
-            topNavRow.add_child(dotsBox);
-            topNavRow.add_child(prayerSwitchBtn);
-        } else {
-            rightNavBox.add_child(todayBtn);
-            rightNavBox.add_child(calGearBtn);
-            topNavRow.add_child(prayerSwitchBtn);
-            topNavRow.add_child(dotsBox);
-            topNavRow.add_child(rightNavBox);
-        }
-
-        cardBox.add_child(topNavRow);
 
         // 2. Main 2-Column Split Body (Detail & Prayer Times | Calendar)
         const mainSplitRow = new St.BoxLayout({
@@ -5566,9 +5413,8 @@ class SholatNextButton extends PanelMenu.Button {
             cardItem.add_child(carouselContainer);
             this._section.addMenuItem(cardItem);
 
-            // Status offline (bila ada) lalu pemilih lokasi cepat di bawah kartu.
+            // Status offline (bila ada).
             this._appendOfflineNotice(loc);
-            this._appendLocationSwitcher(config, loc);
 
             // Submenu "Opsi Lainnya" removed completely:
             // Settings is now accessible directly via the Gear icon in the cards!
@@ -5672,10 +5518,11 @@ class SholatNextButton extends PanelMenu.Button {
 
             this._section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-            // Status offline (bila ada), lalu menu cepat: tunda, kalender, lokasi.
+            // Status offline (bila ada).
             this._appendOfflineNotice(loc);
 
-            // 4. Menu cepat: tunda pengingat, buka kalender, ganti lokasi.
+            // 4. Menu cepat klasik: hanya tunda pengingat. Kalender dan lokasi
+            // diatur lewat menu Pengaturan.
             const quickSnoozeItem = new PopupMenu.PopupMenuItem(
                 this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze(this._getSnoozeMinutes(config))
             );
@@ -5684,15 +5531,6 @@ class SholatNextButton extends PanelMenu.Button {
                 this._buildMenu();
             });
             this._section.addMenuItem(quickSnoozeItem);
-
-            const quickCalendarItem = new PopupMenu.PopupMenuItem(loc.quickCalendar);
-            quickCalendarItem.connect('activate', () => {
-                this._activeCardIndex = 1;
-                this._saveDisplayMode('nusa');
-            });
-            this._section.addMenuItem(quickCalendarItem);
-
-            this._appendLocationSwitcher(config, loc, true);
 
             this._section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 

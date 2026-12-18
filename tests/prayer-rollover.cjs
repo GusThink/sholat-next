@@ -77,7 +77,12 @@ const {SholatNextButton: Button, Backoff, I18N} = vm.runInNewContext(
                 addColorStopRGBA(offset, r, g, b, a) { this.stops.push({ offset, r, g, b, a }); }
             },
         },
-        Clutter: { ActorAlign: { FILL: 0, CENTER: 1 }, Orientation: { HORIZONTAL: 0 } },
+        Clutter: {
+            ActorAlign: { FILL: 0, START: 1, CENTER: 2, END: 3 },
+            Orientation: { HORIZONTAL: 0 },
+            LayoutManager: class {},
+            ActorBox: class {},
+        },
         BinLayout: class {},
         GLib: {
             DateTime: { new_now_local: () => now },
@@ -1550,6 +1555,22 @@ for (let i = 0; i <= 100; i++) {
     tb._tick();
     assert.deepEqual(calls, ['update']);
     assert.equal(tb._currentTimerInterval, 30, 'mode nama+jam tidak boleh beralih ke tick 1 dtk');
+}
+
+// Regresi umpan balik uji live: navigasi kartu konsisten di semua kartu,
+// pintasan bawah kartu & submenu lokasi di popover dihapus, dan tunda menjadi
+// tombol ikon di dalam kartu.
+{
+    assert.ok(source.includes('_createCardNavBar(0'), 'kartu jadwal memakai baris navigasi bersama');
+    assert.ok(source.includes('_createCardNavBar(1'), 'kartu kalender memakai baris navigasi bersama');
+    assert.ok(source.includes('_createCardNavBar(2'), 'kartu kiblat memakai baris navigasi bersama');
+    assert.ok(source.includes('_createSnoozeButton('), 'tombol tunda ikon tersedia');
+    assert.ok(source.includes('_createGearButton('), 'tombol gear bersama tersedia');
+    assert.ok(!source.includes('_createQuickActions('), 'baris pintasan bawah kartu sudah dihapus');
+    assert.ok(!source.includes('_appendLocationSwitcher('), 'submenu lokasi popover sudah dihapus');
+    assert.ok(!source.includes('quickCalendarItem'), 'pintasan kalender popover sudah dihapus');
+    assert.ok(!source.includes('quickLocationItem'), 'pintasan lokasi popover sudah dihapus');
+    assert.ok(!source.includes('card-quick-'), 'kelas CSS pintasan bawah kartu tidak dipakai lagi');
 }
 
 console.log('OK: pergantian tanggal, pengingat, cache lama, dan unduhan saat ganti lokasi.');

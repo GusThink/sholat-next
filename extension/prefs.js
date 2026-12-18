@@ -3,6 +3,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
+import System from 'system';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import {
@@ -22,7 +23,8 @@ import {
     applyTimeCorrections,
     ensureImsak,
 } from './lib/schedule.js';
-import {buildMonthIcs} from './lib/ics.js';
+import {buildMonthIcs, buildMonthEvents, formatVevent} from './lib/ics.js';
+import {planMonthSync, findSholatUids} from './lib/calendar-sync.js';
 
 export default class SholatNextPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -577,7 +579,7 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         // ==========================================
         const savedGroup = new Adw.PreferencesGroup({
             title: 'Lokasi Tersimpan',
-            description: 'Simpan beberapa kota atau koordinat, lalu beralih cepat dari panel.',
+            description: 'Simpan beberapa kota atau koordinat, lalu beralih cepat dari halaman ini.',
         });
         page.add(savedGroup);
 
@@ -730,7 +732,7 @@ export default class SholatNextPreferences extends ExtensionPreferences {
                 list.push(candidate);
             }
             writeSaved(list);
-            saveCurrentRow.set_subtitle('Lokasi tersimpan. Pilih cepat dari panel.');
+            saveCurrentRow.set_subtitle('Lokasi tersimpan. Pilih cepat dari halaman ini.');
             renderSaved();
         });
 
@@ -1311,7 +1313,7 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         // ==========================================
         const exportGroup = new Adw.PreferencesGroup({
             title: 'Kalender & Ekspor (.ics)',
-            description: 'Ekspor jadwal sholat dan hari penting Islam (Idul Fitri, Idul Adha, Tarawih) ke berkas .ics, lalu impor ke GNOME Calendar.',
+            description: 'Ekspor jadwal sholat dan hari penting Islam (Idul Fitri, Idul Adha, Tarawih) ke berkas .ics, atau sinkronkan langsung ke GNOME Calendar. Event sholat ditulis sebagai penanda waktu tanpa durasi.',
         });
         page.add(exportGroup);
 
@@ -1365,6 +1367,39 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         });
         calendarRow.add_suffix(calendarBtn);
         exportGroup.add(calendarRow);
+
+        const calendarTargetRow = new Adw.ComboRow({
+            title: 'Kalender Tujuan (Sinkronisasi)',
+            subtitle: 'Memuat daftar kalender…',
+            model: new Gtk.StringList({ strings: ['Memuat…'] }),
+            selected: 0,
+        });
+        exportGroup.add(calendarTargetRow);
+
+        const syncRow = new Adw.ActionRow({
+            title: 'Sinkronkan ke GNOME Calendar',
+            subtitle: 'Timpa/tambah jadwal bulan terpilih langsung ke kalender tujuan dan bersihkan sisa jadwal lama bulan itu (UID @sholat-next).',
+        });
+        const syncBtn = new Gtk.Button({
+            label: 'Sinkronkan',
+            valign: Gtk.Align.CENTER,
+            sensitive: false,
+        });
+        syncRow.add_suffix(syncBtn);
+        exportGroup.add(syncRow);
+
+        const removeCalendarRow = new Adw.ActionRow({
+            title: 'Hapus Jadwal Sholat Next',
+            subtitle: 'Hapus semua acara ber-UID @sholat-next di kalender tujuan, termasuk hasil impor .ics sebelumnya.',
+        });
+        const removeCalendarBtn = new Gtk.Button({
+            label: 'Hapus…',
+            valign: Gtk.Align.CENTER,
+            sensitive: false,
+        });
+        removeCalendarBtn.add_css_class('destructive-action');
+        removeCalendarRow.add_suffix(removeCalendarBtn);
+        exportGroup.add(removeCalendarRow);
 
         const readExportConfig = () => ({
             LOCATION_MODE: settings.get_string('location-mode'),
@@ -1496,11 +1531,11 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             });
 
             const monthName = loc.gregorianMonths[month] || '';
-            const ics = buildMonthIcs({
+            const now = new Date();
+            const eventOpts = {
                 cityName: cfg.CITY_NAME || '',
-                calendarName: `Sholat Next — ${cfg.CITY_NAME || ''} ${monthName} ${year}`.trim(),
-                timezone: currentTimezone(),
                 days,
+                now,
                 labels: {
                     subuh: loc.prayerNames.subuh,
                     dzuhur: loc.prayerNames.dzuhur,
@@ -1514,13 +1549,23 @@ export default class SholatNextPreferences extends ExtensionPreferences {
                     idul_adha: loc.events.idulAdha,
                     tarawih: loc.events.tarawih,
                 },
+            };
+            const events = buildMonthEvents(eventOpts);
+            const vevents = events.map(formatVevent);
+            const ics = buildMonthIcs({
+                ...eventOpts,
+                calendarName: `Sholat Next — ${cfg.CITY_NAME || ''} ${monthName} ${year}`.trim(),
+                timezone: currentTimezone(),
             });
-            return { ics, source, days: days.length };
+            return { ics, events, vevents, source, days: days.length };
         };
 
         const setExportBusy = (busy) => {
             exportBtn.set_sensitive(!busy);
             calendarBtn.set_sensitive(!busy);
+            const hasCalendar = calendarSources.length > 0;
+            syncBtn.set_sensitive(!busy && hasCalendar);
+            removeCalendarBtn.set_sensitive(!busy && hasCalendar);
         };
 
         exportBtn.connect('clicked', async () => {
@@ -1582,5 +1627,267 @@ export default class SholatNextPreferences extends ExtensionPreferences {
                 setExportBusy(false);
             }
         });
+
+        // ---- Sinkronisasi langsung ke GNOME Calendar (Evolution Data Server) ----
+        let calendarSources = [];
+        let calendarApiPromise = null;
+
+        const loadCalendarApi = () => {
+            if (!calendarApiPromise) {
+                calendarApiPromise = Promise.all([
+                    import('gi://ECal?version=2.0'),
+                    import('gi://EDataServer?version=1.2'),
+                ]).then(([ecalMod, edsMod]) => ({
+                    ECal: ecalMod.default || ecalMod,
+                    EDataServer: edsMod.default || edsMod,
+                }));
+            }
+            return calendarApiPromise;
+        };
+        // ECal/EDataServer memakai GObject yang finalizer-nya rawan crash saat exit
+        // bila belum dikoleksi; ref di-null-kan dulu lalu GC langsung setelah selesai.
+        const collectGarbage = () => {
+            try { System.gc(); } catch (e) {}
+        };
+
+        const refreshCalendarSources = async () => {
+            try {
+                const { EDataServer } = await loadCalendarApi();
+                let registry = null;
+                const result = [];
+                try {
+                    registry = EDataServer.SourceRegistry.new_sync(null);
+                    const list = registry.list_sources(EDataServer.SOURCE_EXTENSION_CALENDAR);
+                    for (const source of list) {
+                        try {
+                            if (!source.get_enabled() || !source.get_writable()) continue;
+                            const ext = source.get_extension(EDataServer.SOURCE_EXTENSION_CALENDAR);
+                            const backend = ext && typeof ext.get_backend_name === 'function'
+                                ? ext.get_backend_name()
+                                : '';
+                            if (backend === 'contacts') continue;
+                            result.push({
+                                uid: String(source.get_uid()),
+                                name: String(source.get_display_name() || source.get_uid()),
+                                backend,
+                                isLocal: backend === 'local',
+                            });
+                        } catch (e) {}
+                    }
+                } finally {
+                    registry = null;
+                }
+                result.sort((a, b) => (Number(b.isLocal) - Number(a.isLocal)) || a.name.localeCompare(b.name));
+                calendarSources = result;
+                const labels = result.map(item => `${item.name}${item.isLocal ? ' (lokal)' : ''}`);
+                calendarTargetRow.model = new Gtk.StringList({
+                    strings: labels.length ? labels : ['Tidak ada kalender yang dapat ditulis'],
+                });
+                const savedUid = settings.get_string('calendar-source-uid');
+                let idx = result.findIndex(item => item.uid === savedUid);
+                if (idx < 0) idx = result.findIndex(item => item.uid === 'system-calendar');
+                if (idx < 0) idx = 0;
+                calendarTargetRow.selected = idx;
+                if (result[idx]) settings.set_string('calendar-source-uid', result[idx].uid);
+                calendarTargetRow.subtitle = result.length
+                    ? 'Pilih kalender tujuan untuk sinkronisasi atau penghapusan.'
+                    : 'Tidak ada kalender lokal/akun yang dapat ditulis.';
+                syncBtn.set_sensitive(result.length > 0);
+                removeCalendarBtn.set_sensitive(result.length > 0);
+            } catch (e) {
+                calendarTargetRow.subtitle = `ECal/Evolution Data Server tidak tersedia: ${e.message || e}`;
+                syncBtn.set_sensitive(false);
+                removeCalendarBtn.set_sensitive(false);
+            }
+        };
+
+        calendarTargetRow.connect('notify::selected', () => {
+            const item = calendarSources[calendarTargetRow.selected];
+            if (item) settings.set_string('calendar-source-uid', item.uid);
+        });
+
+        const withCalendarClient = async (sourceUid, fn) => {
+            const { ECal, EDataServer } = await loadCalendarApi();
+            let registry = null;
+            let source = null;
+            let client = null;
+            let calCancellable = new Gio.Cancellable();
+            try {
+                registry = EDataServer.SourceRegistry.new_sync(calCancellable);
+                source = registry.ref_source(sourceUid);
+                if (!source) throw new Error('Kalender tujuan tidak ditemukan');
+                client = ECal.Client.connect_sync(source, ECal.ClientSourceType.EVENTS, 5, calCancellable);
+                if (!client) throw new Error('Tidak dapat terhubung ke Evolution Data Server');
+                return await fn({ ECal, client, cancellable: calCancellable });
+            } finally {
+                client = null;
+                source = null;
+                registry = null;
+                calCancellable = null;
+                collectGarbage();
+            }
+        };
+
+        const listCalendarUids = (client, calCancellable) => {
+            const [ok, comps] = client.get_object_list_as_comps_sync('#t', calCancellable);
+            if (!ok) throw new Error('Gagal membaca isi kalender');
+            return (comps || []).map(comp => String(comp.get_uid()));
+        };
+
+        const confirmRemoveCalendar = (count, sourceName) => new Promise(resolve => {
+            const heading = 'Hapus Jadwal Sholat Next?';
+            const body = `Akan menghapus ${count} acara ber-UID @sholat-next dari kalender "${sourceName}". Tindakan ini tidak dapat dibatalkan.`;
+            if (typeof Adw.AlertDialog === 'function') {
+                const dialog = new Adw.AlertDialog({ heading, body });
+                dialog.add_response('cancel', 'Batal');
+                dialog.add_response('delete', 'Hapus');
+                dialog.set_response_appearance('delete', Adw.ResponseAppearance.DESTRUCTIVE);
+                dialog.set_default_response('cancel');
+                dialog.set_close_response('cancel');
+                dialog.choose(window, cancellable, (dlg, res) => {
+                    try {
+                        resolve(dlg.choose_finish(res) === 'delete');
+                    } catch (e) {
+                        resolve(false);
+                    }
+                });
+                return;
+            }
+            // libadwaita < 1.5 (GNOME 45–46): fallback ke Adw.MessageDialog.
+            const dialog = new Adw.MessageDialog({ heading, body });
+            dialog.set_transient_for(window);
+            dialog.add_response('cancel', 'Batal');
+            dialog.add_response('delete', 'Hapus');
+            dialog.set_response_appearance('delete', Adw.ResponseAppearance.DESTRUCTIVE);
+            dialog.set_default_response('cancel');
+            dialog.set_close_response('cancel');
+            dialog.connect('response', (dlg, response) => resolve(response === 'delete'));
+            dialog.present();
+        });
+
+        syncBtn.connect('clicked', async () => {
+            const source = calendarSources[calendarTargetRow.selected];
+            if (!source) return;
+            const month = exportMonthRow.selected + 1;
+            const year = Math.round(exportYearRow.get_value());
+            setExportBusy(true);
+            exportStatusRow.subtitle = 'Menyiapkan jadwal dan menghubungkan ke GNOME Calendar…';
+            try {
+                const { events, vevents, source: dataSource } = await collectExportDays(year, month);
+                if (cancellable.is_cancelled()) return;
+                const targetUids = events.map(ev => ev.uid);
+                const veventByUid = new Map(events.map((ev, idx) => [ev.uid, vevents[idx]]));
+                const monthPrefix = `${year}-${String(month).padStart(2, '0')}`;
+                const result = await withCalendarClient(source.uid, ({ ECal, client, cancellable: calCancellable }) => {
+                    const existingUids = listCalendarUids(client, calCancellable);
+                    const plan = planMonthSync({ existingUids, targetUids, monthPrefix });
+                    // ICal component adalah pointer milik ECal.Component; bungkus
+                    // parsed tetap hidup selama panggilan ECal agar tidak di-GC.
+                    const parseTargets = uids => uids.map(uid => {
+                        const parsed = ECal.Component.new_from_string(veventByUid.get(uid));
+                        const ical = parsed ? parsed.get_icalcomponent() : null;
+                        if (!ical) throw new Error(`Komponen kalender tidak valid: ${uid}`);
+                        return { parsed, ical };
+                    });
+                    if (plan.toModify.length) {
+                        const parsed = parseTargets(plan.toModify);
+                        const ok = client.modify_objects_sync(
+                            parsed.map(item => item.ical),
+                            ECal.ObjModType.ALL,
+                            ECal.OperationFlags.NONE,
+                            calCancellable
+                        );
+                        if (!ok) throw new Error('Gagal memperbarui jadwal yang sudah ada');
+                    }
+                    if (plan.toCreate.length) {
+                        const parsed = parseTargets(plan.toCreate);
+                        const res = client.create_objects_sync(
+                            parsed.map(item => item.ical),
+                            ECal.OperationFlags.NONE,
+                            calCancellable
+                        );
+                        const ok = Array.isArray(res) ? res[0] : res;
+                        if (!ok) throw new Error('Gagal menambahkan jadwal baru');
+                    }
+                    let removed = 0;
+                    let failedRemovals = 0;
+                    for (const uid of plan.toRemove) {
+                        try {
+                            const ok = client.remove_object_sync(
+                                uid, null, ECal.ObjModType.ALL, ECal.OperationFlags.NONE, calCancellable
+                            );
+                            if (ok) removed++;
+                            else failedRemovals++;
+                        } catch (e) {
+                            failedRemovals++;
+                        }
+                    }
+                    return {
+                        modified: plan.toModify.length,
+                        created: plan.toCreate.length,
+                        removed,
+                        failedRemovals,
+                    };
+                });
+                const warning = result.failedRemovals
+                    ? ` (${result.failedRemovals} gagal dihapus)`
+                    : '';
+                exportStatusRow.subtitle = `Sinkron selesai di ${source.name}: ${result.modified} diperbarui, ${result.created} ditambah, ${result.removed} lama dihapus${warning} (sumber data: ${dataSource}).`;
+            } catch (e) {
+                if (e && e.matches && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
+                exportStatusRow.subtitle = `Gagal sinkronisasi: ${e.message || e}`;
+            } finally {
+                setExportBusy(false);
+            }
+        });
+
+        removeCalendarBtn.connect('clicked', async () => {
+            const source = calendarSources[calendarTargetRow.selected];
+            if (!source) return;
+            setExportBusy(true);
+            exportStatusRow.subtitle = `Membaca kalender "${source.name}"…`;
+            try {
+                const uids = await withCalendarClient(source.uid, ({ client, cancellable: calCancellable }) =>
+                    listCalendarUids(client, calCancellable)
+                );
+                if (cancellable.is_cancelled()) return;
+                const sholatUids = findSholatUids(uids);
+                if (!sholatUids.length) {
+                    exportStatusRow.subtitle = `Tidak ada jadwal Sholat Next di "${source.name}".`;
+                    return;
+                }
+                const confirmed = await confirmRemoveCalendar(sholatUids.length, source.name);
+                if (!confirmed || cancellable.is_cancelled()) {
+                    exportStatusRow.subtitle = 'Penghapusan dibatalkan.';
+                    return;
+                }
+                exportStatusRow.subtitle = `Menghapus ${sholatUids.length} acara dari "${source.name}"…`;
+                const result = await withCalendarClient(source.uid, ({ ECal, client, cancellable: calCancellable }) => {
+                    let removed = 0;
+                    let failed = 0;
+                    for (const uid of sholatUids) {
+                        try {
+                            const ok = client.remove_object_sync(
+                                uid, null, ECal.ObjModType.ALL, ECal.OperationFlags.NONE, calCancellable
+                            );
+                            if (ok) removed++;
+                            else failed++;
+                        } catch (e) {
+                            failed++;
+                        }
+                    }
+                    return { removed, failed };
+                });
+                const warning = result.failed ? ` (${result.failed} gagal dihapus)` : '';
+                exportStatusRow.subtitle = `Selesai: ${result.removed} acara dihapus dari "${source.name}"${warning}.`;
+            } catch (e) {
+                if (e && e.matches && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
+                exportStatusRow.subtitle = `Gagal menghapus: ${e.message || e}`;
+            } finally {
+                setExportBusy(false);
+            }
+        });
+
+        refreshCalendarSources();
     }
 }

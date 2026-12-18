@@ -23,15 +23,15 @@ Ekstensi GNOME Shell modern dan ringkas untuk menampilkan jadwal sholat, hitung 
 4. **Kalender Hijriah & Masehi 2-Kolom:**
    * Detail jadwal sholat harian (termasuk **Imsak**) untuk tanggal yang dipilih di kalender.
    * Penanda warna untuk Puasa Senin-Kamis, Ayyamul Bidh, Puasa Khusus (Ramadhan, Asyura, Arafah, dll), serta hari penting **Idul Fitri**, **Idul Adha**, dan **Tarawih**.
-   * Ekspor jadwal bulanan dan hari penting ke **`.ics`** dari Pengaturan, lalu buka langsung di **GNOME Calendar** untuk diimpor.
+   * Ekspor jadwal bulanan dan hari penting ke **`.ics`** dari Pengaturan, atau **sinkronkan/hapus langsung** di GNOME Calendar tanpa impor ulang.
 5. **Pengingat & Audio Chime Lembut:**
    * Notifikasi desktop sebelum (dapat diatur 5–30 menit atau nonaktif) dan tepat saat waktu sholat masuk, disertai suara pengingat yang bisa diganti dengan berkas adhan kustom.
-   * Notifikasi dan suara otomatis ditahan saat GNOME dalam mode Jangan Ganggu, serta bisa ditunda sementara dari menu cepat.
+   * Notifikasi dan suara otomatis ditahan saat GNOME dalam mode Jangan Ganggu, serta bisa ditunda sementara lewat ikon kecil di kartu jadwal (atau item tunda di mode klasik).
 6. **Cuaca Lokal Otomatis:**
    * Menampilkan ringkasan suhu, kondisi cuaca, dan kelembapan daerah pengguna di kartu utama bersumber dari **BMKG** (untuk kota Indonesia) dengan fallback **Open-Meteo** (untuk luar negeri/koordinat).
 7. **Multi-Negara & Multi-Bahasa:**
    * Mendukung pencarian kota Indonesia (MyQuran API), kota internasional & koordinat Latitude/Longitude (Aladhan API + OpenStreetMap Nominatim), serta pilihan mazhab Ashar (Standar & Hanafi).
-   * **Lokasi tersimpan**: simpan beberapa kota/koordinat dan beralih cepat dari panel; ekstensi mendeteksi perubahan zona waktu dan dapat beralih otomatis ke lokasi yang cocok.
+   * **Lokasi tersimpan**: simpan beberapa kota/koordinat dan beralih cepat dari *Pengaturan → Lokasi Tersimpan*; ekstensi mendeteksi perubahan zona waktu dan dapat beralih otomatis ke lokasi yang cocok.
    * Tersedia dalam **Bahasa Indonesia**, **English (US)**, dan **العربية (RTL)** — direkomendasikan memasang font **Tajawal** untuk tampilan Arab terbaik.
 
 ---
@@ -90,13 +90,13 @@ Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyi
 
 - **Ukuran font** dan **opasitas** panel dapat diatur dari halaman Pengaturan; lingkaran progres ikut membesar/mengecil bersama teks.
 - **Warna aksen** mengikuti warna aksen GNOME (mis. biru, ungu, hijau) untuk lingkaran progres, pill, dan kilau.
-- **Menu cepat** di bawah kartu: tunda pengingat, lompat ke kalender, atau buka pengaturan lokasi. Di mode klasik, ketiganya tersedia sebagai item menu.
+- **Navigasi kartu** (panah `‹ ›` dan titik) selalu berada di atas-tengah pada ketiga kartu; tombol gear di kanan atas membuka Pengaturan. Ikon kecil tunda pengingat ada di dalam kartu jadwal, sedangkan kalender dan lokasi diatur lewat halaman Pengaturan. Mode klasik hanya menyisakan item tunda di menu.
 - **Notifikasi**: pengingat sebelum adzan bisa 5–30 menit (atau nonaktif), durasi tunda 5–60 menit, dan suara adhan kustom dapat dipilih serta diuji dari Pengaturan. Notifikasi dan suara otomatis ditahan saat mode Jangan Ganggu aktif.
 
 ### Lokasi tersimpan
 
 - **Simpan beberapa lokasi** (kota atau koordinat) dari *Pengaturan → Lokasi Tersimpan*; daftar dibatasi 12 entri dan lokasi yang sama tidak diduplikasi.
-- **Pemilih cepat** muncul sebagai submenu *Lokasi Tersimpan* di popover (mode Nusa maupun klasik). Lokasi aktif ditandai `●`, dan submenu menyediakan *Simpan Lokasi Ini* serta *Kelola Lokasi…*.
+- **Pemilih cepat** ada di *Pengaturan → Lokasi Tersimpan*: lokasi aktif ditandai `●`, dan setiap baris menyediakan tombol **Pakai** serta tombol hapus. Submenu lokasi di popover dihapus agar antarmuka kartu tetap ringkas.
 - **Deteksi zona waktu**: setiap lokasi menyimpan zona waktu saat disimpan. Bila zona waktu sistem berubah (misalnya saat bepergian), ekstensi beralih otomatis ke lokasi tersimpan yang cocok. Matikan *Ikuti Perubahan Zona Waktu* bila lebih suka diberi notifikasi saja.
 
 ### Ketahanan data
@@ -110,7 +110,8 @@ Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyi
 
 - **Imsak** tampil di detail tanggal kalender dan ringkasan harian; nilai diambil dari cache jadwal dengan fallback `subuh - 10 menit`.
 - **Hari penting**: Idul Fitri, Idul Adha, dan Tarawih (sepanjang Ramadhan) ditandai titik warna terpisah di grid, badge pada detail tanggal, serta legenda.
-- **Ekspor `.ics`**: buka *Pengaturan → Kalender & Ekspor*, pilih bulan dan tahun, lalu **Ekspor…** untuk menyimpan berkas, atau **Buka** untuk mengimpor langsung lewat aplikasi kalender default (GNOME Calendar). Berkas sementara disimpan di `~/.local/share/sholat-next/exports/`.
+- **Ekspor `.ics`**: buka *Pengaturan → Kalender & Ekspor*, pilih bulan dan tahun, lalu **Ekspor…** untuk menyimpan berkas, atau **Buka** untuk mengimpor lewat aplikasi kalender default (GNOME Calendar). Berkas sementara disimpan di `~/.local/share/sholat-next/exports/`. Event sholat ditulis zero-duration (tanpa `DURATION`/`DTEND`) sehingga di GNOME Calendar tampil sebagai penanda waktu, bukan strip rentang.
+- **Sinkronkan ke GNOME Calendar**: pilih **Kalender Tujuan**, lalu klik **Sinkronkan** untuk menimpa/menambah jadwal bulan terpilih langsung lewat Evolution Data Server (UID stabil `@sholat-next`) dan menghapus sisa jadwal lama pada bulan itu. Tombol **Hapus…** menghapus semua acara ber-UID `@sholat-next` di kalender tujuan (termasuk hasil impor `.ics` sebelumnya) setelah konfirmasi.
 
 Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`

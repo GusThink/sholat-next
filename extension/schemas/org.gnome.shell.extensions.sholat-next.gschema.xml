@@ -184,6 +184,11 @@
       <summary>Enable Gentle Chime Sound</summary>
       <description>Play a soft chime sound when prayer notifications are shown.</description>
     </key>
+    <key name="calendar-source-uid" type="s">
+      <default>''</default>
+      <summary>Target Calendar Source UID</summary>
+      <description>Evolution Data Server source UID used as the target calendar for direct GNOME Calendar sync.</description>
+    </key>
     <key name="migrated-legacy" type="b">
       <default>false</default>
       <summary>Legacy Config Migrated</summary>

@@ -4,7 +4,7 @@ Semua perubahan penting pada proyek ini didokumentasikan di sini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-19
 
 ### Ditambahkan
 
@@ -12,15 +12,22 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 - Opasitas isi panel `panel-opacity` (50–100%) agar widget bisa menyatu dengan latar.
 - Warna aksen panel (lingkaran progres, pill, dan kilau) mengikuti
   `org.gnome.desktop.interface accent-color` pada GNOME 47+, dengan fallback biru.
-- Menu cepat di popover: tunda pengingat, buka kalender, dan ganti lokasi.
-- Tes regresi untuk palet aksen, skala font/opasitas, dan snooze notifikasi.
+- Ikon kecil tunda pengingat di dalam kartu jadwal (menggantikan baris pintasan
+  di bawah kartu); status tunda ditampilkan lewat ikon dan label aksesibel.
+- Sinkronisasi langsung ke GNOME Calendar lewat Evolution Data Server (ECal)
+  dari *Pengaturan → Kalender & Ekspor*: pilih kalender tujuan, timpa/tambah
+  jadwal bulan terpilih berdasarkan UID `@sholat-next`, bersihkan sisa jadwal lama
+  bulan itu, dan hapus semua acara `@sholat-next` (termasuk hasil impor `.ics`)
+  dengan dialog konfirmasi. Pilihan kalender disimpan di `calendar-source-uid`.
+- Tes regresi untuk palet aksen, skala font/opasitas, snooze notifikasi,
+  event `.ics` zero-duration, dan perencanaan sinkronisasi kalender.
 
 ### Notifikasi
 
 - Pengingat sebelum adzan dapat diatur ke nonaktif, 5, 10, 15, 20, atau 30 menit
   (`notif-pre-minutes`) dan teks notifikasi menyebut jumlah menit yang dipakai.
-- Durasi tunda pengingat dapat diatur 5–60 menit (`notif-snooze-minutes`) dan
-  tombol menu cepat otomatis memakai nilai tersebut.
+- Durasi tunda pengingat dapat diatur 5–60 menit (`notif-snooze-minutes`);
+  ikon tunda di kartu dan item tunda mode klasik memakai nilai tersebut.
 - Notifikasi dan suara ditahan saat GNOME dalam mode Jangan Ganggu
   (`org.gnome.desktop.notifications show-banners`); pengingat bisa muncul setelah
   mode dimatikan bila masih dalam jendela waktu.
@@ -31,8 +38,8 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 - Simpan hingga 12 lokasi kota/koordinat di `saved-locations`; lokasi yang sama
   diperbarui tanpa diduplikasi.
-- Submenu **Lokasi Tersimpan** di popover (mode Nusa dan klasik) untuk beralih
-  cepat, menyimpan lokasi aktif, dan membuka pengaturan lokasi.
+- Pengelolaan dan pemilihan cepat lokasi tersimpan dilakukan di *Pengaturan →
+  Lokasi Tersimpan* (bukan lagi sebagai submenu popover).
 - Deteksi perubahan zona waktu: ekstensi mencocokkan zona waktu sistem dengan
   lokasi tersimpan dan beralih otomatis (`auto-switch-timezone`, dapat dimatikan)
   atau mengirim notifikasi bila tombol otomatis dimatikan.
@@ -63,11 +70,26 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 - **Ekspor .ics**: halaman Pengaturan → *Kalender & Ekspor* dapat mengekspor
   jadwal sholat bulanan (termasuk keterangan Imsak dan label Jumat) beserta event
   all-day Idul Fitri/Adha/Tarawih ke berkas `.ics` dengan folding 75 oktet.
+  Event sholat ditulis zero-duration (`DTSTART` tanpa `DURATION`/`DTEND`) agar
+  tampil sebagai penanda waktu, bukan strip rentang di GNOME Calendar.
 - **Buka di GNOME Calendar**: menyimpan berkas ke
   `~/.local/share/sholat-next/exports/` lalu membukanya lewat aplikasi kalender
   default (`text/calendar`) untuk diimpor.
+- **Sinkronisasi & hapus langsung** ke GNOME Calendar (ECal/EDS) untuk menimpa
+  jadwal lama dengan jadwal terbaru atau menghapus semua acara `@sholat-next`
+  tanpa perlu impor ulang manual.
 - Tes regresi untuk parser MyQuran/Aladhan, koreksi waktu, penanda hari penting,
-  dan pembuat iCalendar.
+  pembuat iCalendar, dan perencanaan sinkronisasi.
+
+### Diubah
+
+- Navigasi carousel (panah dan titik) kini berada di posisi yang sama, yaitu
+  atas-tengah, pada ketiga kartu melalui `_createCardNavBar`; tombol switch
+  "Kalender"/"Jadwal Sholat" yang redundan dihapus dan tombol gear tetap di
+  kanan atas. Footer kartu jadwal hanya memuat informasi Hijriah/fase bulan.
+- Pintasan **Kalender**, **Lokasi**, dan submenu **Lokasi Tersimpan** dihapus dari
+  popover (mode Nusa maupun klasik); semuanya diatur lewat halaman Pengaturan.
+  Mode klasik tetap menyediakan item tunda pengingat di menu.
 
 ## [1.2.0] - 2026-12-18
 
