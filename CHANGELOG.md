@@ -6,6 +6,8 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-18
+
 ### Ditambahkan
 
 - Opsi hemat daya di panel: sembunyikan detik (`HH:MM`), matikan animasi kilau pill,
