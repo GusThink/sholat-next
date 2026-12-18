@@ -165,6 +165,50 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         });
         styleGroup.add(glowFpsRow);
 
+        const fontScaleValues = [85, 100, 115, 130];
+        let initFontScaleIdx = fontScaleValues.indexOf(settings.get_int('panel-font-scale'));
+        if (initFontScaleIdx === -1) initFontScaleIdx = 1;
+        const fontScaleRow = new Adw.ComboRow({
+            title: 'Ukuran Font Panel',
+            subtitle: 'Perbesar teks panel atas; lingkaran progres ikut menyesuaikan ukuran.',
+            model: new Gtk.StringList({
+                strings: [
+                    'Kecil (85%)',
+                    'Normal (100%)',
+                    'Besar (115%)',
+                    'Sangat besar (130%)',
+                ],
+            }),
+            selected: initFontScaleIdx,
+        });
+        fontScaleRow.connect('notify::selected', () => {
+            settings.set_int('panel-font-scale', fontScaleValues[fontScaleRow.selected] || 100);
+        });
+        styleGroup.add(fontScaleRow);
+
+        const opacityValues = [100, 90, 80, 70, 60, 50];
+        let initOpacityIdx = opacityValues.indexOf(settings.get_int('panel-opacity'));
+        if (initOpacityIdx === -1) initOpacityIdx = 0;
+        const opacityRow = new Adw.ComboRow({
+            title: 'Opasitas Isi Panel',
+            subtitle: 'Turunkan agar widget menyatu dengan latar panel; 100% paling tegas.',
+            model: new Gtk.StringList({
+                strings: [
+                    '100% (pekat)',
+                    '90%',
+                    '80%',
+                    '70%',
+                    '60%',
+                    '50% (redup)',
+                ],
+            }),
+            selected: initOpacityIdx,
+        });
+        opacityRow.connect('notify::selected', () => {
+            settings.set_int('panel-opacity', opacityValues[opacityRow.selected] ?? 100);
+        });
+        styleGroup.add(opacityRow);
+
         const weatherRow = new Adw.SwitchRow({
             title: 'Info Cuaca Lokal',
             subtitle: 'Tampilkan suhu & kondisi cuaca terkini di kartu utama (sumber: BMKG / Open-Meteo).',

@@ -83,6 +83,12 @@ Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyi
 - **Kontras tinggi:** bila mode kontras tinggi GNOME aktif, kartu memakai latar hitam dengan teks putih penuh dan border panel yang lebih tegas.
 - **Kurangi gerak:** mematikan *Settings → Accessibility → Seeing → Enable Animations* menghentikan kilau pill, denyut, animasi kompas, dan transisi panel/carousel.
 
+### Kustomisasi panel
+
+- **Ukuran font** dan **opasitas** panel dapat diatur dari halaman Pengaturan; lingkaran progres ikut membesar/mengecil bersama teks.
+- **Warna aksen** mengikuti warna aksen GNOME (mis. biru, ungu, hijau) untuk lingkaran progres, pill, dan kilau.
+- **Menu cepat** di bawah kartu: tunda pengingat 30 menit, lompat ke kalender, atau buka pengaturan lokasi. Di mode klasik, ketiganya tersedia sebagai item menu.
+
 Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`
 * `api.aladhan.com`

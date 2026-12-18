@@ -25,6 +25,7 @@ import {
 } from './lib/weather.js';
 import {getHijriForDate, getFastingInfo, getHijriMonthRangeString} from './lib/hijri.js';
 import {shiftCalendarDate, dateKey} from './lib/keynav.js';
+import {accentRgb} from './lib/accent.js';
 
 const CairoCtx = (typeof globalThis !== 'undefined' && globalThis.__sholatCairo) || Cairo;
 
@@ -81,6 +82,12 @@ class SholatNextButton extends PanelMenu.Button {
         this._a11ySettings = null;
         this._a11yChangedId = null;
         this._ifaceAnimChangedId = null;
+        this._accentName = null;
+        this._accentRgb = null;
+        this._accentChangedId = null;
+        this._lastPanelFontScale = null;
+        this._lastPanelOpacity = null;
+        this._snoozeUntilMs = 0;
 
         // Lingkaran progres di kiri panel (penanda kemajuan menuju sholat berikutnya).
         // Tanpa bullet: hitung mundur tampil sebagai jam penuh HH:MM:SS agar tidak terbaca sebagai jam.
@@ -209,6 +216,19 @@ class SholatNextButton extends PanelMenu.Button {
                 this._ifaceAnimChangedId = this._ifaceSettings.connect('changed::enable-animations', () => {
                     if (!this._isDestroyed) this._syncA11yState();
                 });
+                // Warna aksen hanya ada di GNOME 47+. Pada versi lama key tidak ditemukan
+                // dan panel tetap memakai aksen biru bawaan.
+                try {
+                    if (this._ifaceSettings.settings_schema.has_key('accent-color')) {
+                        this._accentName = this._ifaceSettings.get_string('accent-color');
+                        this._accentChangedId = this._ifaceSettings.connect('changed::accent-color', () => {
+                            if (this._isDestroyed) return;
+                            this._accentName = null;
+                            this._accentRgb = null;
+                            this._syncAccent();
+                        });
+                    }
+                } catch (e) {}
             }
         } catch (e) {}
 
@@ -347,6 +367,26 @@ class SholatNextButton extends PanelMenu.Button {
         }
     }
 
+    // Warna aksen sistem dinormalisasi ke 0..1 untuk Cairo. Cache direset saat
+    // org.gnome.desktop.interface accent-color berubah.
+    _getAccentRgb() {
+        if (this._accentRgb) return this._accentRgb;
+        if (!this._accentName && this._ifaceSettings) {
+            try {
+                this._accentName = this._ifaceSettings.get_string('accent-color');
+            } catch (e) {}
+        }
+        const [r, g, b] = accentRgb(this._accentName);
+        this._accentRgb = { r: r / 255, g: g / 255, b: b / 255 };
+        return this._accentRgb;
+    }
+
+    _syncAccent() {
+        this._accentRgb = null;
+        if (this._ringArea && this._ringArea.get_stage()) this._ringArea.queue_repaint();
+        if (this._panelPillArea && this._panelPillArea.get_stage()) this._panelPillArea.queue_repaint();
+    }
+
     // Nama aksesibel hanya ditulis bila berubah agar Orca tidak menerima notifikasi
     // berulang pada setiap tick.
     _setA11yName(actor, name) {
@@ -399,12 +439,13 @@ class SholatNextButton extends PanelMenu.Button {
         cr.stroke();
 
         // Busur progres yang terisi seiring waktu menuju sholat berikutnya
+        const accent = this._getAccentRgb();
         cr.setLineCap(Cairo.LineCap.ROUND);
         cr.setLineWidth(hc ? 2.8 : 2.2);
         cr.setSourceRGBA(
-            fg.r * 0.45 + 0.38 * 0.55,
-            fg.g * 0.45 + 0.68 * 0.55,
-            fg.b * 0.45 + 1.0 * 0.55,
+            fg.r * 0.45 + accent.r * 0.55,
+            fg.g * 0.45 + accent.g * 0.55,
+            fg.b * 0.45 + accent.b * 0.55,
             0.95
         );
         cr.arc(cx, cy, r, startAngle, endAngle);
@@ -413,7 +454,7 @@ class SholatNextButton extends PanelMenu.Button {
         // 10 menit terakhir: titik berdenyut di pusat lingkaran (selaras dengan border berdenyut)
         if (this._panelUrgent) {
             const t = this._panelPulseT || 0;
-            cr.setSourceRGBA(0.38, 0.68, 1.0, 0.45 + 0.55 * t);
+            cr.setSourceRGBA(accent.r, accent.g, accent.b, 0.45 + 0.55 * t);
             cr.arc(cx, cy, 2.0 + 0.6 * t, 0, 2 * Math.PI);
             cr.fill();
         }
@@ -430,6 +471,12 @@ class SholatNextButton extends PanelMenu.Button {
         if (w < 2 || h < 2) return;
         const k = urgent ? Math.max(0, Math.min(1, this._panelPulseT || 0)) : 0;
         const hc = this._highContrast;
+        const accent = this._getAccentRgb();
+        const tint = (t) => [
+            accent.r + (1 - accent.r) * t,
+            accent.g + (1 - accent.g) * t,
+            accent.b + (1 - accent.b) * t,
+        ];
         const inset = 1.0;
         const rw = w - inset * 2;
         const rh = h - inset * 2;
@@ -442,20 +489,21 @@ class SholatNextButton extends PanelMenu.Button {
         };
         cr.setLineJoin(CairoCtx.LineJoin.ROUND);
         // 1. Latar pill: redup saat normal, menguat saat denyut.
-        cr.setSourceRGBA(0.20, 0.45, 0.80, urgent ? 0.18 + 0.24 * k : (hc ? 0.22 : 0.06));
+        cr.setSourceRGBA(accent.r, accent.g, accent.b, urgent ? 0.18 + 0.24 * k : (hc ? 0.22 : 0.06));
         trace();
         cr.fill();
         // 2. Glow luar: tidak ada saat normal, mengembang saat denyut.
         if (urgent) {
             cr.setLineWidth(2.0 + 1.6 * k);
-            cr.setSourceRGBA(0.38, 0.68, 1.0, 0.14 + 0.30 * k);
+            cr.setSourceRGBA(accent.r, accent.g, accent.b, 0.14 + 0.30 * k);
             trace();
             cr.stroke();
         }
         // 3. Garis border: tipis & redup saat normal, tebal & terang berdenyut saat urgent.
         if (urgent) {
+            const [br, bg, bb] = tint(0.45);
             cr.setLineWidth(1.3 + 0.9 * k);
-            cr.setSourceRGBA(0.50, 0.78, 1.0, 0.65 + 0.35 * k);
+            cr.setSourceRGBA(br, bg, bb, 0.65 + 0.35 * k);
         } else {
             cr.setLineWidth(hc ? 1.7 : 1.1);
             cr.setSourceRGBA(0.55, 0.65, 0.80, hc ? 0.90 : 0.30);
@@ -503,7 +551,7 @@ class SholatNextButton extends PanelMenu.Button {
         for (let i = 1; i < points.length; i++) {
             const [x0, y0] = points[i - 1];
             const [x1, y1, u] = points[i];
-            cr.setSourceRGBA(0.38, 0.68, 1.0, (urgent ? 0.42 : (hc ? 0.52 : 0.28)) * Math.pow(u, 1.6));
+            cr.setSourceRGBA(accent.r, accent.g, accent.b, (urgent ? 0.42 : (hc ? 0.52 : 0.28)) * Math.pow(u, 1.6));
             cr.setLineWidth((urgent ? 4.6 : 3.8) * (0.45 + 0.55 * u));
             cr.newSubPath();
             cr.moveTo(x0, y0);
@@ -511,10 +559,11 @@ class SholatNextButton extends PanelMenu.Button {
             cr.stroke();
         }
         // Inti cahaya yang meluncur di tengah border.
+        const [cr_, cg_, cb_] = tint(0.70);
         for (let i = 1; i < points.length; i++) {
             const [x0, y0] = points[i - 1];
             const [x1, y1, u] = points[i];
-            cr.setSourceRGBA(0.80, 0.92, 1.0, (urgent ? 0.95 : 0.74) * Math.pow(u, 1.9));
+            cr.setSourceRGBA(cr_, cg_, cb_, (urgent ? 0.95 : 0.74) * Math.pow(u, 1.9));
             cr.setLineWidth((urgent ? 2.0 : 1.5) * (0.5 + 0.5 * u));
             cr.newSubPath();
             cr.moveTo(x0, y0);
@@ -900,6 +949,10 @@ class SholatNextButton extends PanelMenu.Button {
             this._ifaceSettings.disconnect(this._ifaceAnimChangedId);
             this._ifaceAnimChangedId = null;
         }
+        if (this._ifaceSettings && this._accentChangedId) {
+            this._ifaceSettings.disconnect(this._accentChangedId);
+            this._accentChangedId = null;
+        }
         this._ifaceSettings = null;
         if (this._a11ySettings && this._a11yChangedId) {
             this._a11ySettings.disconnect(this._a11yChangedId);
@@ -1234,10 +1287,42 @@ class SholatNextButton extends PanelMenu.Button {
         this._refreshOpenCardCountdown(info);
     }
 
+    // Kustomisasi tampilan panel: ukuran font (ring ikut menyesuaikan) dan opasitas isi.
+    // Nilai di-clamp agar setelan lama/rusak tidak membuat panel terlalu besar atau tak terlihat.
+    _applyPanelAppearance(config) {
+        const rawScale = Number(config.PANEL_FONT_SCALE);
+        const scale = Number.isFinite(rawScale)
+            ? Math.min(130, Math.max(85, Math.round(rawScale)))
+            : 100;
+        const rawOpacity = Number(config.PANEL_OPACITY);
+        const opacity = Number.isFinite(rawOpacity)
+            ? Math.min(100, Math.max(50, Math.round(rawOpacity)))
+            : 100;
+
+        if (this._lastPanelFontScale !== scale) {
+            this._lastPanelFontScale = scale;
+            const fontSize = scale === 100 ? '' : `font-size: ${(scale / 100).toFixed(2)}em;`;
+            for (const label of [this._panelNameLabel, this._panelTimeLabel, this._panelCountLabel]) {
+                if (label) label.style = fontSize;
+            }
+            if (this._ringArea && typeof this._ringArea.set_size === 'function') {
+                const ringSize = Math.round(18 * scale / 100);
+                this._ringArea.set_size(ringSize, ringSize);
+                if (this._ringArea.get_stage()) this._ringArea.queue_repaint();
+            }
+        }
+
+        if (this._lastPanelOpacity !== opacity) {
+            this._lastPanelOpacity = opacity;
+            if (this._box) this._box.opacity = Math.round(255 * opacity / 100);
+        }
+    }
+
     _renderPanelWidget(info, showDate = false) {
         if (this._isDestroyed || !this._panelTextBox) return;
 
         const { config, loc, schedule, now, nextP, diffSec, progress } = info;
+        this._applyPanelAppearance(config);
         const panelMode = config.PANEL_MODE || 'full';
         const isUrgent = !!(schedule && diffSec <= 600 && diffSec > 0 && nextP.id !== 'terbit');
         const actuallyShowDate = Boolean(panelMode !== 'name-time' && schedule && !isUrgent
@@ -1453,6 +1538,8 @@ class SholatNextButton extends PanelMenu.Button {
     _checkNotifications(info) {
         const { config, loc, schedule, now, prayerList, nextP, diffSec, hasTomorrowSubuh } = info;
         if (!schedule) return;
+        // Snooze dari menu cepat: tidak ada notifikasi/chime sampai waktu tunda habis.
+        if (this._snoozeUntilMs && Date.now() < this._snoozeUntilMs) return;
 
         const cacheBase = this._getCacheBase();
         const notifDir = GLib.build_filenamev([cacheBase, 'notified']);
@@ -1705,6 +1792,8 @@ class SholatNextButton extends PanelMenu.Button {
                 PANEL_SHOW_SECONDS: true,
                 PANEL_PILL_GLOW: true,
                 PANEL_GLOW_FPS: 30,
+                PANEL_FONT_SCALE: 100,
+                PANEL_OPACITY: 100,
                 WEATHER_ENABLED: true,
                 BMKG_ADM4: '',
                 BMKG_AREA_LABEL: '',
@@ -1739,6 +1828,8 @@ class SholatNextButton extends PanelMenu.Button {
             PANEL_SHOW_SECONDS: s.get_boolean('panel-show-seconds'),
             PANEL_PILL_GLOW: s.get_boolean('panel-pill-glow'),
             PANEL_GLOW_FPS: s.get_int('panel-glow-fps'),
+            PANEL_FONT_SCALE: s.get_int('panel-font-scale'),
+            PANEL_OPACITY: s.get_int('panel-opacity'),
             WEATHER_ENABLED: s.get_boolean('weather-enabled'),
             BMKG_ADM4: s.get_string('bmkg-adm4'),
             BMKG_AREA_LABEL: s.get_string('bmkg-area-label'),
@@ -3803,6 +3894,79 @@ class SholatNextButton extends PanelMenu.Button {
         return true;
     }
 
+    // Menu cepat di bawah carousel: tunda pengingat, buka kalender, atau ganti lokasi.
+    // Tombol teks (bukan ikon) agar langsung terbaca pembaca layar dan tetap jelas
+    // pada mode kontras tinggi.
+    _createQuickActions(info) {
+        const { config } = info;
+        const loc = getLocale(config);
+        const isRtl = (config.LANGUAGE === 'ar');
+        const row = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            x_align: Clutter.ActorAlign.CENTER,
+            style_class: 'card-quick-row',
+        });
+
+        const snoozeBtn = new St.Button({
+            label: this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze,
+            style_class: 'card-quick-btn',
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+        });
+        snoozeBtn.connect('clicked', () => {
+            this._toggleSnooze(30);
+            snoozeBtn.label = this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze;
+            this._setA11yName(snoozeBtn, snoozeBtn.label);
+        });
+
+        const calendarBtn = new St.Button({
+            label: loc.quickCalendar,
+            style_class: 'card-quick-btn',
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+        });
+        calendarBtn.connect('clicked', () => this._setCardIndex(1));
+
+        const locationBtn = new St.Button({
+            label: loc.quickLocation,
+            style_class: 'card-quick-btn',
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+        });
+        locationBtn.connect('clicked', () => {
+            this.menu.close();
+            this._openSettings();
+        });
+
+        const children = [snoozeBtn, calendarBtn, locationBtn];
+        if (isRtl) children.reverse();
+        for (const btn of children) {
+            this._setA11yName(btn, btn.label);
+            row.add_child(btn);
+        }
+        return row;
+    }
+
+    _isSnoozed() {
+        return this._snoozeUntilMs > Date.now();
+    }
+
+    // Tunda/aktifkan kembali pengingat. Disimpan di memori; setelah GNOME Shell
+    // dimulai ulang pengingat otomatis aktif kembali (default aman).
+    _toggleSnooze(minutes = 30) {
+        const loc = getLocale(this._readConfigFile());
+        if (this._isSnoozed()) {
+            this._snoozeUntilMs = 0;
+            Main.notify(loc.snoozeCancelTitle, loc.snoozeCancelBody);
+        } else {
+            this._snoozeUntilMs = Date.now() + minutes * 60000;
+            Main.notify(loc.snoozeTitle, loc.snoozeBody(minutes));
+        }
+    }
+
     _createCardCarousel(info, hijri) {
         const { config, now } = info;
         const isLight = this._isLightTheme(config);
@@ -3856,6 +4020,7 @@ class SholatNextButton extends PanelMenu.Button {
             viewportClip.add_child(page);
         });
         carouselShell.add_child(viewportClip);
+        carouselShell.add_child(this._createQuickActions(info));
 
         // 1. PanGesture (GNOME 49-51): handles BOTH touchscreen swipe and mouse drag 1:1
         if (typeof Clutter.PanGesture === 'function' && Clutter.PanAxis) {
@@ -5000,7 +5165,33 @@ class SholatNextButton extends PanelMenu.Button {
 
             this._section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-            // 4. Tombol Aksi (Pure GJS)
+            // 4. Menu cepat: tunda pengingat, buka kalender, ganti lokasi.
+            const quickSnoozeItem = new PopupMenu.PopupMenuItem(
+                this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze
+            );
+            quickSnoozeItem.connect('activate', () => {
+                this._toggleSnooze(30);
+                this._buildMenu();
+            });
+            this._section.addMenuItem(quickSnoozeItem);
+
+            const quickCalendarItem = new PopupMenu.PopupMenuItem(loc.quickCalendar);
+            quickCalendarItem.connect('activate', () => {
+                this._activeCardIndex = 1;
+                this._saveDisplayMode('nusa');
+            });
+            this._section.addMenuItem(quickCalendarItem);
+
+            const quickLocationItem = new PopupMenu.PopupMenuItem(loc.quickLocation);
+            quickLocationItem.connect('activate', () => {
+                this.menu.close();
+                this._openSettings();
+            });
+            this._section.addMenuItem(quickLocationItem);
+
+            this._section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+            // 5. Tombol Aksi (Pure GJS)
             const refreshItem = new PopupMenu.PopupMenuItem(loc.refreshSchedule);
             refreshItem.connect('activate', () => {
                 this._update();

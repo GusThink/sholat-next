@@ -54,6 +54,15 @@ pemanggilan internal dan tes lama tidak berubah.
    menambahkan kelas `sholat-high-contrast` pada panel dan section menu; CSS
    memaksa latar hitam/teks putih dan Cairo menebalkan ring/pill. Nilai
    `enable-animations=false` mematikan kilau, denyut, kompas, dan transisi.
+9. **Kustomisasi panel** memakai `panel-font-scale` (label diberi `font-size` em,
+   ring di-`set_size`) dan `panel-opacity` (opacity `_box`). Nilai di-clamp ke
+   batas schema dan hanya ditulis ulang saat berubah.
+10. **Warna aksen** dibaca dari `org.gnome.desktop.interface accent-color` bila
+    tersedia (GNOME 47+); `lib/accent.js` memetakan nama aksen ke RGB untuk ring
+    dan pill. Perubahan aksen hanya memicu repaint, bukan rebuild layout.
+11. **Menu cepat** (tunda 30 menit, kalender, lokasi) dibangun di `_createQuickActions`
+    untuk mode Nusa dan sebagai item menu di mode klasik. Snooze disimpan di memori
+    dan `_checkNotifications` berhenti lebih awal selama tunda aktif.
 
 ## Siklus hidup
 

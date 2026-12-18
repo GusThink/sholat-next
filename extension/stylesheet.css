@@ -771,11 +771,39 @@
 .card-gear-btn:focus,
 .card-arrow-btn:focus,
 .card-dot-btn:focus,
+.card-quick-btn:focus,
 .calendar-date-cell:focus,
 .calendar-nav-arrow-btn:focus,
 .nusa-qibla-btn:focus,
 .nusa-weather-btn:focus {
     box-shadow: 0 0 0 2px #62a0ea;
+}
+
+/* Menu cepat di bawah carousel (tunda pengingat, kalender, lokasi). */
+.card-quick-row {
+    spacing: 8px;
+    margin: 4px 4px 8px 4px;
+}
+
+.card-quick-btn {
+    border-radius: 999px;
+    padding: 4px 14px;
+    font-size: 0.85em;
+    background-color: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.card-quick-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.nusa-card-light .card-quick-btn {
+    background-color: rgba(0, 0, 0, 0.05);
+    border-color: rgba(0, 0, 0, 0.14);
+}
+
+.nusa-card-light .card-quick-btn:hover {
+    background-color: rgba(0, 0, 0, 0.10);
 }
 
 /* Palet kontras tinggi dipasang dari org.gnome.desktop.a11y.interface high-contrast.
@@ -812,9 +840,16 @@
 .sholat-high-contrast .card-gear-btn:focus,
 .sholat-high-contrast .card-arrow-btn:focus,
 .sholat-high-contrast .card-dot-btn:focus,
+.sholat-high-contrast .card-quick-btn:focus,
 .sholat-high-contrast .calendar-date-cell:focus,
 .sholat-high-contrast .calendar-nav-arrow-btn:focus,
 .sholat-high-contrast .nusa-qibla-btn:focus,
 .sholat-high-contrast .nusa-weather-btn:focus {
     box-shadow: 0 0 0 3px #ffffff;
+}
+
+.sholat-high-contrast .card-quick-btn {
+    background-color: #000000;
+    border-color: #ffffff;
+    color: #ffffff;
 }

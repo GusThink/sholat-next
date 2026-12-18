@@ -511,6 +511,64 @@ assert.ok(urgentPill._rects.some(r => r[0] === 'fill'), 'latar pill harus digamb
     assert.ok(dateMode.accessible_name.includes('21 Des 2026'));
 }
 
+// Kustomisasi tampilan panel: skala font (ring ikut) dan opasitas isi.
+{
+    const tb = Object.create(Button.prototype);
+    tb._panelNameLabel = { style: '' };
+    tb._panelTimeLabel = { style: '' };
+    tb._panelCountLabel = { style: '' };
+    let ringSize = null;
+    tb._ringArea = {
+        set_size(w, h) { ringSize = [w, h]; },
+        get_stage: () => null,
+        queue_repaint() {},
+    };
+    tb._box = { opacity: 255 };
+    tb._lastPanelFontScale = null;
+    tb._lastPanelOpacity = null;
+
+    tb._applyPanelAppearance({ PANEL_FONT_SCALE: 115, PANEL_OPACITY: 80 });
+    assert.equal(tb._panelNameLabel.style, 'font-size: 1.15em;');
+    assert.deepEqual(ringSize, [21, 21], 'ring ikut membesar');
+    assert.equal(tb._box.opacity, 204);
+
+    // Nilai sama: guard mencegah penulisan style berulang setiap tick.
+    tb._panelNameLabel.style = 'sentinel';
+    tb._applyPanelAppearance({ PANEL_FONT_SCALE: 115, PANEL_OPACITY: 80 });
+    assert.equal(tb._panelNameLabel.style, 'sentinel');
+
+    // Nilai ekstrem di-clamp ke batas schema (85..130, 50..100).
+    tb._applyPanelAppearance({ PANEL_FONT_SCALE: 500, PANEL_OPACITY: 5 });
+    assert.equal(tb._panelNameLabel.style, 'font-size: 1.30em;');
+    assert.equal(tb._box.opacity, 128);
+}
+
+// Tunda pengingat: toggle memasang/menghapus snooze dan mengirim konfirmasi.
+{
+    const tb = Object.create(Button.prototype);
+    tb._snoozeUntilMs = 0;
+    tb._readConfigFile = () => ({ LANGUAGE: 'id' });
+    notifications.length = 0;
+
+    tb._toggleSnooze(30);
+    assert.equal(tb._isSnoozed(), true);
+    assert.equal(notifications.length, 1);
+    assert.ok(notifications[0].includes('30'));
+
+    tb._toggleSnooze(30);
+    assert.equal(tb._isSnoozed(), false);
+    assert.equal(notifications.length, 2);
+    notifications.length = 0;
+}
+
+// Saat snooze aktif, pemeriksaan notifikasi berhenti sebelum menyentuh cache.
+{
+    const tb = Object.create(Button.prototype);
+    tb._snoozeUntilMs = Date.now() + 60000;
+    tb._getCacheBase = () => { throw new Error('cache tidak boleh diakses saat snooze'); };
+    assert.doesNotThrow(() => tb._checkNotifications({ schedule: {} }));
+}
+
 // Mode tanggal/hijriah: baris terlihat tetapi pill tidak digambar (di-destroy).
 {
     let destroyed = false;

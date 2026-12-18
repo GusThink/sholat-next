@@ -6,6 +6,15 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Ditambahkan
+
+- Ukuran font panel `panel-font-scale` (85–130%); lingkaran progres ikut menyesuaikan.
+- Opasitas isi panel `panel-opacity` (50–100%) agar widget bisa menyatu dengan latar.
+- Warna aksen panel (lingkaran progres, pill, dan kilau) mengikuti
+  `org.gnome.desktop.interface accent-color` pada GNOME 47+, dengan fallback biru.
+- Menu cepat di popover: tunda pengingat 30 menit, buka kalender, dan ganti lokasi.
+- Tes regresi untuk palet aksen, skala font/opasitas, dan snooze notifikasi.
+
 ## [1.2.0] - 2026-12-18
 
 ### Ditambahkan

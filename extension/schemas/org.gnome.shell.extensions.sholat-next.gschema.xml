@@ -67,6 +67,18 @@
       <summary>Countdown Pill Glow Frame Rate</summary>
       <description>Frame rate for the pill glow animation. Lower values reduce CPU usage.</description>
     </key>
+    <key name="panel-font-scale" type="i">
+      <default>100</default>
+      <range min="85" max="130"/>
+      <summary>Top Panel Font Scale</summary>
+      <description>Panel text size in percent. The progress ring scales with the text.</description>
+    </key>
+    <key name="panel-opacity" type="i">
+      <default>100</default>
+      <range min="50" max="100"/>
+      <summary>Top Panel Content Opacity</summary>
+      <description>Opacity of the panel ring and text in percent. Lower values make the widget blend into the panel background.</description>
+    </key>
     <key name="weather-enabled" type="b">
       <default>true</default>
       <summary>Show Local Weather</summary>

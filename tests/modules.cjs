@@ -137,6 +137,22 @@ function load(files, exports) {
     assert.equal(dateKey(new Date(NaN)), '');
 }
 
+// ---------- lib/accent.js ----------
+{
+    const { accentRgb, accentHex, isAccentName, ACCENT_NAMES } =
+        load('accent.js', ['accentRgb', 'accentHex', 'isAccentName', 'ACCENT_NAMES']);
+    assert.equal(ACCENT_NAMES.length, 9);
+    assert.equal(accentRgb('purple').join(','), '145,65,172');
+    assert.equal(accentHex('green'), '#3a944a');
+    assert.equal(accentRgb('tidak-ada').join(','), '53,132,228', 'nama tak dikenal kembali ke biru');
+    assert.equal(isAccentName('teal'), true);
+    assert.equal(isAccentName('cyan'), false);
+    // Salinan: mengubah hasil tidak boleh merusak palet.
+    const rgb = accentRgb('red');
+    rgb[0] = 0;
+    assert.equal(accentRgb('red')[0], 0xe6);
+}
+
 // ---------- lib/hijri.js + lib/i18n.js ----------
 {
     const { getLocale, I18N, DAY_NAMES } = load('i18n.js', ['I18N', 'DAY_NAMES', 'getLocale']);
@@ -155,6 +171,11 @@ function load(files, exports) {
         assert.ok(a11y.panel('Subuh', '04:35', '').length > 0);
         assert.ok(a11y.dateCell('Senin', '21 Desember 2026').includes('2026'));
         assert.ok(a11y.settings.length > 0);
+        const locale = I18N[code];
+        assert.ok(locale.quickSnooze.length > 0);
+        assert.ok(locale.quickCalendar.length > 0);
+        assert.ok(locale.quickLocation.length > 0);
+        assert.ok(locale.snoozeBody(30).includes('30'));
     }
 
     const { getHijriForDate, getFastingInfo, getHijriMonthRangeString } =
