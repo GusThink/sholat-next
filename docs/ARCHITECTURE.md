@@ -37,8 +37,9 @@ pemanggilan internal dan tes lama tidak berubah.
 3. **`_tick()`** dijalankan tiap 1 detik saat hitung mundur aktif, atau tiap
    10/30 detik saat menampilkan tanggal. Fungsi ini menghitung sholat berikutnya,
    memperbarui panel, kartu yang terbuka, dan notifikasi.
-4. **Render panel** memakai guard: teks, kelas gaya, visibilitas, dan arah RTL
-   hanya diubah bila nilainya berbeda.
+4. **Render panel** mengikuti `panel-mode` (`full`, `name-time`, `ring-countdown`)
+   dan memakai guard: teks, kelas gaya, visibilitas, serta arah RTL hanya diubah
+   bila nilainya berbeda.
 5. **Animasi** (kilau pill, denyut, kompas, matahari) berhenti saat actor tidak
    `mapped`, misalnya ketika layar terkunci.
 6. **Hemat daya** diatur lewat `panel-show-seconds`, `panel-pill-glow`, dan

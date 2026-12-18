@@ -10,9 +10,13 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 - Opsi hemat daya di panel: sembunyikan detik (`HH:MM`), matikan animasi kilau pill,
   dan pilih laju kilau 24 fps atau 30 fps.
+- Mode panel atas `panel-mode`: `full`, `name-time` (nama sholat + jam), atau
+  `ring-countdown` (lingkaran progres + hitung mundur).
 - Pengaturan baru `panel-show-seconds`, `panel-pill-glow`, dan `panel-glow-fps`
   beserta kontrolnya di halaman preferensi.
 - Tes regresi untuk format panel tanpa detik serta laju kilau dan mode nonaktifnya.
+- Tes regresi untuk susunan panel `full`/`name-time`/`ring-countdown` dan irama
+  timer mode ringkas.
 
 ## [1.1.0] - 2026-12-18
 

@@ -61,6 +61,8 @@ class SholatNextButton extends PanelMenu.Button {
         this._panelShowDate = false;
         this._lastPanelModeIsDate = null;
         this._panelIsRtl = null;
+        this._panelMode = 'full';
+        this._panelLayoutKey = null;
         this._panelUrgent = false;
         this._panelPulseT = 0;
         this._panelUrgentPhase = 0;
@@ -129,7 +131,7 @@ class SholatNextButton extends PanelMenu.Button {
         this._panelPillArea = null;
         this._panelPillAllocSignalId = null;
 
-        this._syncPanelLayoutDirection(initConfig.LANGUAGE === 'ar');
+        this._syncPanelLayout(initConfig.LANGUAGE === 'ar', initConfig.PANEL_MODE || 'full');
         this.add_child(this._box);
 
         // Section container for dynamic menu items
@@ -232,6 +234,14 @@ class SholatNextButton extends PanelMenu.Button {
             if (key === 'panel-date-rotation' || key === 'language') {
                 this._panelShowDate = false;
                 this._lastPanelModeIsDate = null;
+            }
+            if (key === 'panel-mode') {
+                // Susunan anak panel berubah: paksa rebuild saat render berikutnya.
+                this._panelLayoutKey = null;
+                this._panelIsRtl = null;
+                this._lastPanelModeIsDate = null;
+                this._panelShowDate = false;
+                this._stopPanelPillLight();
             }
             if (key === 'panel-pill-glow' || key === 'panel-glow-fps') {
                 // Laju/interval timer berubah: hentikan dulu agar _applyPanelPill memulai ulang.
@@ -490,6 +500,20 @@ class SholatNextButton extends PanelMenu.Button {
         const label = this._panelCountLabel;
         const row = this._panelCountRow;
         if (!label || !row) return;
+        // Mode nama + jam tidak menampilkan hitung mundur: pastikan pill benar-benar dilepas.
+        if (this._panelMode === 'name-time') {
+            this._panelPulseT = 0;
+            this._panelUrgent = false;
+            this._panelDateMode = false;
+            if (row.visible) row.visible = false;
+            if (label.visible) label.visible = false;
+            this._stopPanelPillLight();
+            if (this._panelPillArea) {
+                this._panelPillArea.destroy();
+                this._panelPillArea = null;
+            }
+            return;
+        }
         const urgent = label.style_class === 'sholat-panel-countdown-urgent';
         // Border selalu tampil (tipis & redup) selama baris hitung mundur terlihat (bukan mode
         // tanggal/hijriah). Ruang sela kiri-kanan sama untuk kedua mode agar teks tidak bergeser.
@@ -844,6 +868,13 @@ class SholatNextButton extends PanelMenu.Button {
         super._onDestroy();
     }
 
+    _getPanelIdleInterval(config) {
+        const mode = config ? (config.PANEL_MODE || 'full') : 'full';
+        // Mode nama + jam tetap memakai 10 detik agar pemeriksaan notifikasi tidak terlambat.
+        if (mode === 'name-time') return 10;
+        return config && config.PANEL_DATE_ROTATION ? 10 : 30;
+    }
+
     _scheduleTimer(intervalSeconds = 30) {
         if (this._timeoutId) {
             GLib.Source.remove(this._timeoutId);
@@ -974,11 +1005,14 @@ class SholatNextButton extends PanelMenu.Button {
         return prayerList;
     }
 
-    _syncPanelLayoutDirection(isRtl) {
+    _syncPanelLayout(isRtl, mode = 'full') {
         if (!this._box || !this._panelTextBox) return;
-        // Kelas font & susunan anak hanya perlu diubah saat arah bahasa benar-benar berganti.
-        if (this._panelIsRtl === isRtl) return;
+        // Kelas font & susunan anak hanya perlu diubah saat arah bahasa atau mode panel berubah.
+        const layoutKey = `${isRtl}:${mode}`;
+        if (this._panelLayoutKey === layoutKey) return;
+        this._panelLayoutKey = layoutKey;
         this._panelIsRtl = isRtl;
+        this._panelMode = mode;
 
         if (isRtl) {
             this._box.add_style_class_name('sholat-font-ar');
@@ -989,21 +1023,31 @@ class SholatNextButton extends PanelMenu.Button {
         this._box.remove_all_children();
         this._panelTextBox.remove_all_children();
 
+        // Mode panel: full = ring + nama + jam + hitung mundur; name-time = nama + jam;
+        // ring-countdown = ring + hitung mundur.
+        const showRing = mode !== 'name-time';
+        const showName = mode !== 'ring-countdown';
+        const showTime = mode !== 'ring-countdown';
+        const showCount = mode !== 'name-time';
+
         // Susunan logical: [ring] [nama][jam][baris hitung mundur]; pada RTL urutan dibalik.
         // Baris hitung mundur (_panelCountRow) berisi label + (saat urgent) St.DrawingArea pill),
         // karena CSS border/box-shadow pada St.Label di top bar tidak andal dirender.
-        const children = isRtl
-            ? [this._panelCountRow, this._panelTimeLabel, this._panelNameLabel]
-            : [this._panelNameLabel, this._panelTimeLabel, this._panelCountRow];
-        for (const child of children) {
+        const textChildren = [];
+        if (showName) textChildren.push(this._panelNameLabel);
+        if (showTime) textChildren.push(this._panelTimeLabel);
+        if (showCount) textChildren.push(this._panelCountRow);
+        if (isRtl) textChildren.reverse();
+        for (const child of textChildren) {
             this._panelTextBox.add_child(child);
         }
-        if (isRtl) {
-            this._box.add_child(this._panelTextBox);
-            this._box.add_child(this._ringArea);
-        } else {
-            this._box.add_child(this._ringArea);
-            this._box.add_child(this._panelTextBox);
+
+        const boxChildren = isRtl
+            ? [this._panelTextBox, this._ringArea]
+            : [this._ringArea, this._panelTextBox];
+        for (const child of boxChildren) {
+            if (child === this._ringArea && !showRing) continue;
+            this._box.add_child(child);
         }
     }
 
@@ -1101,8 +1145,10 @@ class SholatNextButton extends PanelMenu.Button {
         if (this._isDestroyed || !this._panelTextBox) return;
 
         const { config, loc, schedule, now, nextP, diffSec, progress } = info;
+        const panelMode = config.PANEL_MODE || 'full';
         const isUrgent = !!(schedule && diffSec <= 600 && diffSec > 0 && nextP.id !== 'terbit');
-        const actuallyShowDate = Boolean(schedule && !isUrgent && config.PANEL_DATE_ROTATION && showDate);
+        const actuallyShowDate = Boolean(panelMode !== 'name-time' && schedule && !isUrgent
+            && config.PANEL_DATE_ROTATION && showDate);
 
         this._panelProgress = schedule ? progress : 0;
         this._panelUrgent = isUrgent;
@@ -1113,7 +1159,7 @@ class SholatNextButton extends PanelMenu.Button {
         const applyText = () => {
             if (this._isDestroyed || !this._panelNameLabel) return;
             const isAr = (config.LANGUAGE === 'ar');
-            this._syncPanelLayoutDirection(isAr);
+            this._syncPanelLayout(isAr, panelMode);
             // Guard text/style: hindari relayout & parse ulang tema untuk nilai yang tidak berubah.
             const setText = (label, text) => {
                 if (label.text !== text) label.set_text(text);
@@ -1229,7 +1275,8 @@ class SholatNextButton extends PanelMenu.Button {
         if (diffSec !== rawDiff) info.diffSec = diffSec;
         this._lastShownDiffSec = diffSec;
 
-        const isTicking = !!(schedule && this._isCountdownTicking(diffSec));
+        const isTicking = !!(schedule && (config.PANEL_MODE || 'full') !== 'name-time'
+            && this._isCountdownTicking(diffSec));
 
         if (isTicking) {
             // Sisa > 0: hitung mundur HH:MM:SS berdetak per detik; rotasi tanggal dijeda.
@@ -1255,10 +1302,10 @@ class SholatNextButton extends PanelMenu.Button {
         } else {
             // Tepat adzan (sisa 0): kembali ke irama 10/30 detik dan rotasi tanggal.
             if (this._currentTimerInterval === 1) {
-                this._scheduleTimer(config.PANEL_DATE_ROTATION ? 10 : 30);
+                this._scheduleTimer(this._getPanelIdleInterval(config));
             }
             // Exact prayer rollover or normal 10s/30s cadence: ALWAYS update immediately (no early return)
-            if (prayerChanged || !config.PANEL_DATE_ROTATION) {
+            if (prayerChanged || !config.PANEL_DATE_ROTATION || (config.PANEL_MODE || 'full') === 'name-time') {
                 this._panelShowDate = false;
             } else {
                 this._panelShowDate = !this._panelShowDate;
@@ -1475,8 +1522,11 @@ class SholatNextButton extends PanelMenu.Button {
         this._checkNotifications(info);
 
         // 4. Sync timer cadence & update top panel widget
-        // Sisa > 0 -> debung 1 detik (detik hitung mundur selalu berdetak); sisa 0 -> irama 10/30.
-        const desiredInterval = (diffSec > 0) ? 1 : (config.PANEL_DATE_ROTATION ? 10 : 30);
+        // Sisa > 0 dan hitung mundur tampil -> debung 1 detik; selebihnya irama idle 10/30.
+        const panelShowsCountdown = (config.PANEL_MODE || 'full') !== 'name-time';
+        const desiredInterval = (diffSec > 0 && panelShowsCountdown)
+            ? 1
+            : this._getPanelIdleInterval(config);
         if (this._currentTimerInterval !== desiredInterval || !this._timeoutId) {
             this._scheduleTimer(desiredInterval);
         }
@@ -1547,6 +1597,7 @@ class SholatNextButton extends PanelMenu.Button {
                 DISPLAY_MODE: 'nusa',
                 THEME_MODE: 'dark',
                 PANEL_DATE_ROTATION: true,
+                PANEL_MODE: 'full',
                 PANEL_SHOW_SECONDS: true,
                 PANEL_PILL_GLOW: true,
                 PANEL_GLOW_FPS: 30,
@@ -1580,6 +1631,7 @@ class SholatNextButton extends PanelMenu.Button {
             DISPLAY_MODE: s.get_string('display-mode'),
             THEME_MODE: s.get_string('theme-mode'),
             PANEL_DATE_ROTATION: s.get_boolean('panel-date-rotation'),
+            PANEL_MODE: s.get_string('panel-mode'),
             PANEL_SHOW_SECONDS: s.get_boolean('panel-show-seconds'),
             PANEL_PILL_GLOW: s.get_boolean('panel-pill-glow'),
             PANEL_GLOW_FPS: s.get_int('panel-glow-fps'),

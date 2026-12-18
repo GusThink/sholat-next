@@ -46,6 +46,11 @@
       <summary>Rotate Date on Top Bar</summary>
       <description>Alternate between prayer countdown and Gregorian/Hijri date every 10 seconds on the top panel.</description>
     </key>
+    <key name="panel-mode" type="s">
+      <default>'full'</default>
+      <summary>Top Panel Layout</summary>
+      <description>Panel layout: full (ring, prayer name, time, countdown), name-time (prayer name and time), or ring-countdown (progress ring and countdown).</description>
+    </key>
     <key name="panel-show-seconds" type="b">
       <default>true</default>
       <summary>Show Seconds in Panel Countdown</summary>

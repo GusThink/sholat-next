@@ -745,4 +745,109 @@ for (let i = 0; i <= 100; i++) {
     assert.equal(tb._httpSession, null);
 }
 
+// Mode panel: susunan anak mengikuti panel-mode dan arah bahasa.
+{
+    const makeContainer = () => ({
+        children: [],
+        style: new Set(),
+        add_child(child) { this.children.push(child); },
+        remove_all_children() { this.children = []; },
+        add_style_class_name(name) { this.style.add(name); },
+        remove_style_class_name(name) { this.style.delete(name); },
+    });
+    const build = (isRtl, mode) => {
+        const tb = Object.create(Button.prototype);
+        tb._panelLayoutKey = null;
+        tb._panelIsRtl = null;
+        tb._box = makeContainer();
+        tb._box.name = 'box';
+        tb._panelTextBox = makeContainer();
+        tb._panelTextBox.name = 'textbox';
+        tb._ringArea = { name: 'ring' };
+        tb._panelNameLabel = { name: 'name' };
+        tb._panelTimeLabel = { name: 'time' };
+        tb._panelCountRow = { name: 'count' };
+        tb._syncPanelLayout(isRtl, mode);
+        return tb;
+    };
+    const names = container => container.children.map(child => child.name).join(',');
+
+    const full = build(false, 'full');
+    assert.equal(names(full._box), 'ring,textbox');
+    assert.equal(names(full._panelTextBox), 'name,time,count');
+
+    const fullRtl = build(true, 'full');
+    assert.equal(names(fullRtl._box), 'textbox,ring');
+    assert.equal(names(fullRtl._panelTextBox), 'count,time,name');
+    assert.equal(fullRtl._box.style.has('sholat-font-ar'), true);
+
+    const nameTime = build(false, 'name-time');
+    assert.equal(names(nameTime._box), 'textbox', 'mode nama+jam tanpa lingkaran');
+    assert.equal(names(nameTime._panelTextBox), 'name,time');
+
+    const ringCount = build(false, 'ring-countdown');
+    assert.equal(names(ringCount._box), 'ring,textbox');
+    assert.equal(names(ringCount._panelTextBox), 'count');
+    assert.equal(ringCount._panelMode, 'ring-countdown');
+
+    // Guard: layout tidak dibangun ulang bila arah dan mode sama.
+    const before = ringCount._box.children;
+    ringCount._syncPanelLayout(false, 'ring-countdown');
+    assert.equal(ringCount._box.children, before);
+}
+
+// Mode nama + jam: baris hitung mundur dan pill dilepas dari tampilan.
+{
+    const tb = Object.create(Button.prototype);
+    tb._panelMode = 'name-time';
+    tb._panelCountLabel = { style_class: 'sholat-panel-countdown', style: '', visible: true };
+    tb._panelCountRow = { visible: true };
+    tb._panelPillArea = makeAreaStub();
+    tb._panelPillLightTimer = null;
+    tb._panelPillLightPhase = 0;
+    tb._panelDateMode = false;
+    tb._panelUrgent = true;
+    tb._panelPulseT = 0.5;
+    tb._applyPanelPill();
+    assert.equal(tb._panelCountRow.visible, false, 'baris hitung mundur harus disembunyikan');
+    assert.equal(tb._panelCountLabel.visible, false, 'label hitung mundur harus disembunyikan');
+    assert.equal(tb._panelPillArea, null, 'pill harus dilepas di mode nama+jam');
+    assert.equal(tb._panelUrgent, false);
+    assert.equal(tb._panelPulseT, 0);
+}
+
+// Irama idle: mode nama+jam tetap 10 dtk (notifikasi), mode lain mengikuti rotasi tanggal.
+{
+    const tb = Object.create(Button.prototype);
+    assert.equal(tb._getPanelIdleInterval({ PANEL_MODE: 'full', PANEL_DATE_ROTATION: false }), 30);
+    assert.equal(tb._getPanelIdleInterval({ PANEL_MODE: 'full', PANEL_DATE_ROTATION: true }), 10);
+    assert.equal(tb._getPanelIdleInterval({ PANEL_MODE: 'ring-countdown', PANEL_DATE_ROTATION: false }), 30);
+    assert.equal(tb._getPanelIdleInterval({ PANEL_MODE: 'name-time', PANEL_DATE_ROTATION: false }), 10);
+}
+
+// Mode nama+jam tidak memaksa tick 1 detik; _update tetap dipanggil tiap irama idle.
+{
+    const tb = Object.create(Button.prototype);
+    tb._isDestroyed = false;
+    tb._timeoutId = 1;
+    tb._currentTimerInterval = 30;
+    tb._lastTickPrayerId = null;
+    tb._lastRawDiffSec = null;
+    tb._panelShowDate = false;
+    tb.menu = { isOpen: false };
+    const calls = [];
+    tb._getNextPrayerInfo = () => ({
+        config: { PANEL_MODE: 'name-time', PANEL_DATE_ROTATION: true },
+        schedule: december,
+        nextP: { id: 'maghrib' },
+        diffSec: 3600,
+    });
+    tb._update = () => calls.push('update');
+    tb._scheduleTimer = seconds => calls.push(`timer:${seconds}`);
+    tb._buildMenu = () => {};
+    tb._tick();
+    assert.deepEqual(calls, ['update']);
+    assert.equal(tb._currentTimerInterval, 30, 'mode nama+jam tidak boleh beralih ke tick 1 dtk');
+}
+
 console.log('OK: pergantian tanggal, pengingat, cache lama, dan unduhan saat ganti lokasi.');

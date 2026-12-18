@@ -110,6 +110,25 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             subtitle: 'Tampilkan tanggal Masehi & Hijriah bergantian setiap 10 detik pada widget panel.',
             active: settings.get_boolean('panel-date-rotation'),
         });
+
+        const panelModeValues = ['full', 'name-time', 'ring-countdown'];
+        const panelModeRow = new Adw.ComboRow({
+            title: 'Mode Panel Atas',
+            subtitle: 'Pilih isi widget panel: lengkap, nama sholat + jam, atau lingkaran + hitung mundur.',
+            model: new Gtk.StringList({
+                strings: [
+                    'Lengkap (lingkaran + nama + jam + hitung mundur)',
+                    'Ringkas: nama sholat + jam',
+                    'Ringkas: lingkaran + hitung mundur',
+                ],
+            }),
+            selected: Math.max(0, panelModeValues.indexOf(settings.get_string('panel-mode'))),
+        });
+        panelModeRow.connect('notify::selected', () => {
+            settings.set_string('panel-mode', panelModeValues[panelModeRow.selected] || 'full');
+        });
+        styleGroup.add(panelModeRow);
+
         settings.bind('panel-date-rotation', panelDateRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         styleGroup.add(panelDateRow);
 
