@@ -87,7 +87,8 @@ Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyi
 
 - **Ukuran font** dan **opasitas** panel dapat diatur dari halaman Pengaturan; lingkaran progres ikut membesar/mengecil bersama teks.
 - **Warna aksen** mengikuti warna aksen GNOME (mis. biru, ungu, hijau) untuk lingkaran progres, pill, dan kilau.
-- **Menu cepat** di bawah kartu: tunda pengingat 30 menit, lompat ke kalender, atau buka pengaturan lokasi. Di mode klasik, ketiganya tersedia sebagai item menu.
+- **Menu cepat** di bawah kartu: tunda pengingat, lompat ke kalender, atau buka pengaturan lokasi. Di mode klasik, ketiganya tersedia sebagai item menu.
+- **Notifikasi**: pengingat sebelum adzan bisa 5–30 menit (atau nonaktif), durasi tunda 5–60 menit, dan suara adhan kustom dapat dipilih serta diuji dari Pengaturan. Notifikasi dan suara otomatis ditahan saat mode Jangan Ganggu aktif.
 
 Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`

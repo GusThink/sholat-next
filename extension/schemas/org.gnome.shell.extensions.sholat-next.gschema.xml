@@ -150,7 +150,24 @@
     <key name="notif-enabled" type="b">
       <default>true</default>
       <summary>Enable Prayer Notifications</summary>
-      <description>Show desktop notifications 10 minutes before and at prayer time.</description>
+      <description>Show desktop notifications before and at prayer time, unless Do Not Disturb is active.</description>
+    </key>
+    <key name="notif-pre-minutes" type="i">
+      <default>10</default>
+      <range min="0" max="30"/>
+      <summary>Pre-Prayer Reminder Minutes</summary>
+      <description>Minutes before prayer for the pre-reminder. Set to 0 to disable the pre-reminder.</description>
+    </key>
+    <key name="notif-snooze-minutes" type="i">
+      <default>30</default>
+      <range min="5" max="120"/>
+      <summary>Snooze Duration</summary>
+      <description>Minutes to pause prayer reminders when the snooze quick action is used.</description>
+    </key>
+    <key name="adhan-file" type="s">
+      <default>''</default>
+      <summary>Custom Adhan Sound</summary>
+      <description>Absolute path to a custom audio file played with prayer notifications. Empty uses the bundled chime.</description>
     </key>
     <key name="chime-enabled" type="b">
       <default>true</default>

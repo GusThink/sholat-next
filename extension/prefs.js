@@ -985,20 +985,67 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         // ==========================================
         const notifGroup = new Adw.PreferencesGroup({
             title: 'Notifikasi Desktop',
+            description: 'Notifikasi dan suara otomatis ditahan saat GNOME berada dalam mode Jangan Ganggu (Do Not Disturb).',
         });
         page.add(notifGroup);
 
         const notifSwitchRow = new Adw.SwitchRow({
             title: 'Pemberitahuan Waktu Sholat',
-            subtitle: 'Tampilkan notifikasi desktop 10 menit sebelum dan tepat saat adzan tiba.',
+            subtitle: 'Tampilkan notifikasi desktop sebelum dan tepat saat adzan tiba.',
             active: settings.get_boolean('notif-enabled'),
         });
         settings.bind('notif-enabled', notifSwitchRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         notifGroup.add(notifSwitchRow);
 
+        const preMinutesValues = [0, 5, 10, 15, 20, 30];
+        let initPreMinutesIdx = preMinutesValues.indexOf(settings.get_int('notif-pre-minutes'));
+        if (initPreMinutesIdx === -1) initPreMinutesIdx = 2;
+        const preMinutesRow = new Adw.ComboRow({
+            title: 'Pengingat Sebelum Adzan',
+            subtitle: 'Berapa menit sebelum waktu sholat notifikasi pertama muncul.',
+            model: new Gtk.StringList({
+                strings: [
+                    'Nonaktif',
+                    '5 menit sebelum',
+                    '10 menit sebelum',
+                    '15 menit sebelum',
+                    '20 menit sebelum',
+                    '30 menit sebelum',
+                ],
+            }),
+            selected: initPreMinutesIdx,
+        });
+        preMinutesRow.connect('notify::selected', () => {
+            settings.set_int('notif-pre-minutes', preMinutesValues[preMinutesRow.selected] ?? 10);
+        });
+        notifGroup.add(preMinutesRow);
+
+        const snoozeValues = [5, 10, 15, 30, 45, 60];
+        let initSnoozeIdx = snoozeValues.indexOf(settings.get_int('notif-snooze-minutes'));
+        if (initSnoozeIdx === -1) initSnoozeIdx = 3;
+        const snoozeRow = new Adw.ComboRow({
+            title: 'Durasi Tunda Pengingat',
+            subtitle: 'Lama pengingat dijeda saat tombol Tunda di menu cepat ditekan.',
+            model: new Gtk.StringList({
+                strings: [
+                    '5 menit',
+                    '10 menit',
+                    '15 menit',
+                    '30 menit',
+                    '45 menit',
+                    '60 menit',
+                ],
+            }),
+            selected: initSnoozeIdx,
+        });
+        snoozeRow.connect('notify::selected', () => {
+            settings.set_int('notif-snooze-minutes', snoozeValues[snoozeRow.selected] ?? 30);
+        });
+        notifGroup.add(snoozeRow);
+
         const chimeSwitchRow = new Adw.SwitchRow({
-            title: 'Bunyi Chime Lembut',
-            subtitle: 'Putar nada chime lembut bersamaan dengan notifikasi waktu sholat.',
+            title: 'Bunyi Pengingat',
+            subtitle: 'Putar suara bersamaan dengan notifikasi waktu sholat.',
             active: settings.get_boolean('chime-enabled'),
         });
         settings.bind('chime-enabled', chimeSwitchRow, 'active', Gio.SettingsBindFlags.DEFAULT);
@@ -1013,9 +1060,12 @@ export default class SholatNextPreferences extends ExtensionPreferences {
                     previewMedia.clear();
                     previewMedia = null;
                 }
-                const chimeFile = this.dir.get_child('assets').get_child('chime.wav');
-                if (chimeFile.query_exists(null)) {
-                    previewMedia = Gtk.MediaFile.new_for_file(chimeFile);
+                const customPath = settings.get_string('adhan-file').trim();
+                const soundFile = customPath && GLib.file_test(customPath, GLib.FileTest.EXISTS)
+                    ? Gio.File.new_for_path(customPath)
+                    : this.dir.get_child('assets').get_child('chime.wav');
+                if (soundFile.query_exists(null)) {
+                    previewMedia = Gtk.MediaFile.new_for_file(soundFile);
                     previewMedia.play();
                 }
             } catch (e) {
@@ -1024,5 +1074,53 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         });
         chimeSwitchRow.add_suffix(testChimeBtn);
         notifGroup.add(chimeSwitchRow);
+
+        const adhanRow = new Adw.ActionRow({
+            title: 'Suara Adhan Kustom',
+            subtitle: settings.get_string('adhan-file') || 'Memakai chime bawaan ekstensi',
+        });
+        const adhanSuffix = new Gtk.Box({
+            orientation: Gtk.Orientation.HORIZONTAL,
+            spacing: 6,
+            valign: Gtk.Align.CENTER,
+        });
+
+        const pickAdhanBtn = new Gtk.Button({
+            label: 'Pilih…',
+            valign: Gtk.Align.CENTER,
+        });
+        pickAdhanBtn.connect('clicked', () => {
+            const dialog = new Gtk.FileDialog({
+                title: 'Pilih berkas suara adhan',
+                accept_label: 'Pilih',
+                modal: true,
+            });
+            dialog.open(window, cancellable, (dlg, res) => {
+                try {
+                    const file = dlg.open_finish(res);
+                    const path = file ? file.get_path() : null;
+                    if (path) {
+                        settings.set_string('adhan-file', path);
+                        adhanRow.subtitle = path;
+                    }
+                } catch (e) {
+                    // Dialog dibatalkan atau berkas tidak bisa dibaca.
+                }
+            });
+        });
+
+        const clearAdhanBtn = new Gtk.Button({
+            label: 'Hapus',
+            valign: Gtk.Align.CENTER,
+        });
+        clearAdhanBtn.connect('clicked', () => {
+            settings.set_string('adhan-file', '');
+            adhanRow.subtitle = 'Memakai chime bawaan ekstensi';
+        });
+
+        adhanSuffix.append(pickAdhanBtn);
+        adhanSuffix.append(clearAdhanBtn);
+        adhanRow.add_suffix(adhanSuffix);
+        notifGroup.add(adhanRow);
     }
 }

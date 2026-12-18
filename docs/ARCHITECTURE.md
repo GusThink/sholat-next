@@ -60,9 +60,16 @@ pemanggilan internal dan tes lama tidak berubah.
 10. **Warna aksen** dibaca dari `org.gnome.desktop.interface accent-color` bila
     tersedia (GNOME 47+); `lib/accent.js` memetakan nama aksen ke RGB untuk ring
     dan pill. Perubahan aksen hanya memicu repaint, bukan rebuild layout.
-11. **Menu cepat** (tunda 30 menit, kalender, lokasi) dibangun di `_createQuickActions`
+11. **Menu cepat** (tunda, kalender, lokasi) dibangun di `_createQuickActions`
     untuk mode Nusa dan sebagai item menu di mode klasik. Snooze disimpan di memori
-    dan `_checkNotifications` berhenti lebih awal selama tunda aktif.
+    dan `_checkNotifications` berhenti lebih awal selama tunda aktif. Durasi tunda
+    mengikuti `notif-snooze-minutes`.
+12. **Notifikasi fleksibel**: `notif-pre-minutes` menggeser jendela pengingat dan
+    key flag cache (`<tanggal>-<sholat>-<menit>min`). Mode Jangan Ganggu dibaca dari
+    `org.gnome.desktop.notifications show-banners`; selama aktif notifikasi tidak
+    dikirim dan flag tidak ditulis, sehingga pengingat bisa muncul setelah DND mati.
+    `adhan-file` dipakai `_playChime` bila berkasnya ada, dengan fallback ke
+    `assets/chime.wav`.
 
 ## Siklus hidup
 

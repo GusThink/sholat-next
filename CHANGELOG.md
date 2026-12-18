@@ -12,8 +12,20 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 - Opasitas isi panel `panel-opacity` (50–100%) agar widget bisa menyatu dengan latar.
 - Warna aksen panel (lingkaran progres, pill, dan kilau) mengikuti
   `org.gnome.desktop.interface accent-color` pada GNOME 47+, dengan fallback biru.
-- Menu cepat di popover: tunda pengingat 30 menit, buka kalender, dan ganti lokasi.
+- Menu cepat di popover: tunda pengingat, buka kalender, dan ganti lokasi.
 - Tes regresi untuk palet aksen, skala font/opasitas, dan snooze notifikasi.
+
+### Notifikasi
+
+- Pengingat sebelum adzan dapat diatur ke nonaktif, 5, 10, 15, 20, atau 30 menit
+  (`notif-pre-minutes`) dan teks notifikasi menyebut jumlah menit yang dipakai.
+- Durasi tunda pengingat dapat diatur 5–60 menit (`notif-snooze-minutes`) dan
+  tombol menu cepat otomatis memakai nilai tersebut.
+- Notifikasi dan suara ditahan saat GNOME dalam mode Jangan Ganggu
+  (`org.gnome.desktop.notifications show-banners`); pengingat bisa muncul setelah
+  mode dimatikan bila masih dalam jendela waktu.
+- Berkas suara adhan kustom dapat dipilih dari halaman Pengaturan
+  (`adhan-file`) dan diuji langsung lewat tombol Tes.
 
 ## [1.2.0] - 2026-12-18
 

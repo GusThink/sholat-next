@@ -82,6 +82,7 @@ class SholatNextButton extends PanelMenu.Button {
         this._a11ySettings = null;
         this._a11yChangedId = null;
         this._ifaceAnimChangedId = null;
+        this._notifSettings = null;
         this._accentName = null;
         this._accentRgb = null;
         this._accentChangedId = null;
@@ -244,6 +245,14 @@ class SholatNextButton extends PanelMenu.Button {
             }
         } catch (e) {}
         this._syncA11yState();
+
+        // Mode Jangan Ganggu GNOME: show-banners=false menahan notifikasi & suara.
+        try {
+            const schemaSource = Gio.SettingsSchemaSource.get_default();
+            if (schemaSource && schemaSource.lookup('org.gnome.desktop.notifications', true)) {
+                this._notifSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.notifications' });
+            }
+        } catch (e) {}
 
         // Build menu immediately so menu is NEVER empty and opens on click
         this._buildMenu();
@@ -959,6 +968,7 @@ class SholatNextButton extends PanelMenu.Button {
             this._a11yChangedId = null;
         }
         this._a11ySettings = null;
+        this._notifSettings = null;
         if (this.menu && this._menuOpenChangedId) {
             this.menu.disconnect(this._menuOpenChangedId);
             this._menuOpenChangedId = null;
@@ -1524,14 +1534,44 @@ class SholatNextButton extends PanelMenu.Button {
         try {
             const player = global.display.get_sound_player();
             if (!player) return;
+            const description = 'Sholat Next Prayer Sound';
+            const customPath = (this._readConfigFile().ADHAN_FILE || '').trim();
+            if (customPath && GLib.file_test(customPath, GLib.FileTest.EXISTS)) {
+                player.play_from_file(
+                    Gio.File.new_for_path(customPath),
+                    description,
+                    this._cancellable || null
+                );
+                return;
+            }
             const chimeFile = this._extension.dir.get_child('assets').get_child('chime.wav');
             if (chimeFile.query_exists(null)) {
-                player.play_from_file(chimeFile, 'Sholat Next Prayer Chime', this._cancellable || null);
+                player.play_from_file(chimeFile, description, this._cancellable || null);
             } else {
-                player.play_from_theme('complete', 'Sholat Next Prayer Chime', this._cancellable || null);
+                player.play_from_theme('complete', description, this._cancellable || null);
             }
         } catch (e) {
             // Ignore audio playback errors gracefully
+        }
+    }
+
+    _getNotifPreMinutes(config) {
+        const raw = Number(config.NOTIF_PRE_MINUTES);
+        return Number.isFinite(raw) ? Math.min(30, Math.max(0, Math.round(raw))) : 10;
+    }
+
+    _getSnoozeMinutes(config) {
+        const raw = Number(config.NOTIF_SNOOZE_MINUTES);
+        return Number.isFinite(raw) ? Math.min(120, Math.max(5, Math.round(raw))) : 30;
+    }
+
+    // GNOME "Do Not Disturb" memetakan show-banners=false.
+    _isDndActive() {
+        if (!this._notifSettings) return false;
+        try {
+            return !this._notifSettings.get_boolean('show-banners');
+        } catch (e) {
+            return false;
         }
     }
 
@@ -1574,52 +1614,63 @@ class SholatNextButton extends PanelMenu.Button {
         const nowSecInDay = now.get_hour() * 3600 + now.get_minute() * 60 + now.get_second();
         const enabled = config.NOTIF_ENABLED !== false;
         const chimeEnabled = config.CHIME_ENABLED !== false;
+        const preMin = this._getNotifPreMinutes(config);
+        const preWindowSec = preMin * 60;
+        const dnd = this._isDndActive();
         let shouldPlayChime = false;
 
-        // 1. Pengingat 10 menit sebelum & tepat saat 5 sholat fardhu.
+        // 1. Pengingat sebelum & tepat saat 5 sholat fardhu.
         // Pemeriksaan flag (stat file) hanya dilakukan di jendela waktu yang relevan
-        // (10 menit sebelum / 20 menit sesudah), dan hasilnya di-cache di Set memori.
+        // (preMin sebelum / 20 menit sesudah), dan hasilnya di-cache di Set memori.
+        // Saat Jangan Ganggu aktif, flag tidak ditulis agar pengingat bisa muncul
+        // kembali setelah mode tersebut dimatikan (bila masih dalam jendela).
         for (const p of prayerList) {
             if (!p.isFardhu || !p.time || p.time === '--:--') continue;
             const pSec = p.minutes * 60;
             const diffToPrayer = pSec - nowSecInDay;
             const elapsedSincePrayer = nowSecInDay - pSec;
 
-            if (diffToPrayer <= 600 && diffToPrayer > 0) {
-                const key = `${todayYMD}-${p.id}-10min`;
+            if (preMin > 0 && diffToPrayer <= preWindowSec && diffToPrayer > 0) {
+                const key = `${todayYMD}-${p.id}-${preMin}min`;
                 if (!checkFlag(key)) {
-                    if (enabled) {
-                        Main.notify(loc.notif.preTitle, loc.notif.preBody(p.name, p.time));
+                    if (!enabled) {
+                        writeFlag(key);
+                    } else if (!dnd) {
+                        Main.notify(loc.notif.preTitle, loc.notif.preBody(p.name, p.time, preMin));
                         if (chimeEnabled) shouldPlayChime = true;
+                        writeFlag(key);
                     }
-                    writeFlag(key);
                 }
             }
 
             if (elapsedSincePrayer >= 0 && elapsedSincePrayer <= 1200) {
                 const key = `${todayYMD}-${p.id}`;
                 if (!checkFlag(key)) {
-                    if (enabled) {
+                    if (!enabled) {
+                        writeFlag(key);
+                    } else if (!dnd) {
                         Main.notify(loc.notif.exactTitle, loc.notif.exactBody(p.name, p.time));
                         if (chimeEnabled) shouldPlayChime = true;
+                        writeFlag(key);
                     }
-                    writeFlag(key);
                 }
             }
         }
 
-        // 2. Pengingat 10 menit sebelum Subuh keesokan hari (dekat tengah malam).
-        if (hasTomorrowSubuh && diffSec <= 600 && diffSec > 0) {
+        // 2. Pengingat sebelum Subuh keesokan hari (dekat tengah malam).
+        if (preMin > 0 && hasTomorrowSubuh && diffSec <= preWindowSec && diffSec > 0) {
             const tomorrow = now.add_days(1);
             const tomorrowYMD = tomorrow ? tomorrow.format('%Y-%m-%d') : null;
             if (tomorrowYMD) {
-                const key = `${tomorrowYMD}-subuh-10min`;
+                const key = `${tomorrowYMD}-subuh-${preMin}min`;
                 if (!checkFlag(key)) {
-                    if (enabled) {
-                        Main.notify(loc.notif.preTitle, loc.notif.preBody(nextP.name, nextP.time));
+                    if (!enabled) {
+                        writeFlag(key);
+                    } else if (!dnd) {
+                        Main.notify(loc.notif.preTitle, loc.notif.preBody(nextP.name, nextP.time, preMin));
                         if (chimeEnabled) shouldPlayChime = true;
+                        writeFlag(key);
                     }
-                    writeFlag(key);
                 }
             }
         }
@@ -1811,6 +1862,9 @@ class SholatNextButton extends PanelMenu.Button {
                 KOREKSI_ISYA: 0,
                 NOTIF_ENABLED: true,
                 CHIME_ENABLED: true,
+                NOTIF_PRE_MINUTES: 10,
+                NOTIF_SNOOZE_MINUTES: 30,
+                ADHAN_FILE: '',
             };
         }
         if (this._configCache) return this._configCache;
@@ -1847,6 +1901,9 @@ class SholatNextButton extends PanelMenu.Button {
             KOREKSI_ISYA: s.get_int('koreksi-isya'),
             NOTIF_ENABLED: s.get_boolean('notif-enabled'),
             CHIME_ENABLED: s.get_boolean('chime-enabled'),
+            NOTIF_PRE_MINUTES: s.get_int('notif-pre-minutes'),
+            NOTIF_SNOOZE_MINUTES: s.get_int('notif-snooze-minutes'),
+            ADHAN_FILE: s.get_string('adhan-file'),
         };
         this._configCache = cfg;
         return cfg;
@@ -3901,6 +3958,7 @@ class SholatNextButton extends PanelMenu.Button {
         const { config } = info;
         const loc = getLocale(config);
         const isRtl = (config.LANGUAGE === 'ar');
+        const snoozeMinutes = this._getSnoozeMinutes(config);
         const row = new St.BoxLayout({
             orientation: Clutter.Orientation.HORIZONTAL,
             x_align: Clutter.ActorAlign.CENTER,
@@ -3908,15 +3966,15 @@ class SholatNextButton extends PanelMenu.Button {
         });
 
         const snoozeBtn = new St.Button({
-            label: this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze,
+            label: this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze(snoozeMinutes),
             style_class: 'card-quick-btn',
             can_focus: true,
             reactive: true,
             track_hover: true,
         });
         snoozeBtn.connect('clicked', () => {
-            this._toggleSnooze(30);
-            snoozeBtn.label = this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze;
+            this._toggleSnooze(snoozeMinutes);
+            snoozeBtn.label = this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze(snoozeMinutes);
             this._setA11yName(snoozeBtn, snoozeBtn.label);
         });
 
@@ -5167,10 +5225,10 @@ class SholatNextButton extends PanelMenu.Button {
 
             // 4. Menu cepat: tunda pengingat, buka kalender, ganti lokasi.
             const quickSnoozeItem = new PopupMenu.PopupMenuItem(
-                this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze
+                this._isSnoozed() ? loc.quickUnsnooze : loc.quickSnooze(this._getSnoozeMinutes(config))
             );
             quickSnoozeItem.connect('activate', () => {
-                this._toggleSnooze(30);
+                this._toggleSnooze(this._getSnoozeMinutes(config));
                 this._buildMenu();
             });
             this._section.addMenuItem(quickSnoozeItem);

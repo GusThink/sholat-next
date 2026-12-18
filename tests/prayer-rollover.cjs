@@ -26,6 +26,14 @@ const timerSources = new Map();
 let nextTimerId = 1;
 const timersAdded = [];
 const logErrors = [];
+const soundPlays = [];
+const soundPlayer = {
+    play_from_file: (file, description) => soundPlays.push({
+        path: file && typeof file.get_path === 'function' ? file.get_path() : String(file),
+        description,
+    }),
+    play_from_theme: (name, description) => soundPlays.push({ theme: name, description }),
+};
 const Button = vm.runInNewContext(
     `${source}\nSholatNextButton;`,
     {
@@ -33,6 +41,15 @@ const Button = vm.runInNewContext(
         GObject: { registerClass() {} },
         Extension: class {},
         TextDecoder,
+        global: { display: { get_sound_player: () => soundPlayer } },
+        Gio: {
+            File: {
+                new_for_path: path => ({
+                    get_path: () => path,
+                    query_exists: () => files.has(path),
+                }),
+            },
+        },
         Main: { notify: (title, body) => notifications.push(body) },
         Cairo: {
             LineJoin: { ROUND: 0 }, LineCap: { ROUND: 0, BUTT: 0 }, Operator: { CLEAR: 0, OVER: 1 },
@@ -635,6 +652,86 @@ assert.equal(notifications.length, 1);
     const before = fileTestCalls;
     button._checkNotifications(quietInfo);
     assert.equal(fileTestCalls - before, 0, 'di luar jendela notifikasi tidak boleh stat file');
+}
+
+// Pengingat sebelum adzan mengikuti NOTIF_PRE_MINUTES; 0 menonaktifkan pengingat.
+{
+    const tb = Object.create(Button.prototype);
+    tb._getCacheBase = () => '/cache';
+    tb._notifDayKey = null;
+    tb._notifDone = new Set();
+    tb._snoozeUntilMs = 0;
+    tb._notifSettings = null;
+    const at = clock('2026-11-11T04:20:00');
+    const makeInfo = (date, pre) => ({
+        config: { NOTIF_ENABLED: true, CHIME_ENABLED: false, NOTIF_PRE_MINUTES: pre },
+        loc: { notif: {
+            preTitle: 'pre', preBody: (name, time, m) => `${m} menit ${name} ${time}`,
+            exactTitle: 'exact', exactBody: () => '',
+        } },
+        schedule: december,
+        now: date,
+        prayerList: [{ id: 'subuh', isFardhu: true, time: '04:35', minutes: 4 * 60 + 35 }],
+        nextP: { id: 'subuh', name: 'Subuh', time: '04:35' },
+        diffSec: 900,
+        hasTomorrowSubuh: false,
+    });
+
+    const before = notifications.length;
+    tb._checkNotifications(makeInfo(at, 10));
+    assert.equal(notifications.length, before, '15 menit lagi belum masuk jendela 10 menit');
+    tb._checkNotifications(makeInfo(at, 15));
+    assert.equal(notifications.length, before + 1, 'jendela 15 menit memicu pengingat');
+    assert.ok(notifications[notifications.length - 1].includes('15'));
+
+    // Nonaktif: tidak ada pengingat meski berada 15 menit sebelum adzan.
+    const offAt = clock('2026-11-12T04:20:00');
+    tb._checkNotifications(makeInfo(offAt, 0));
+    assert.equal(notifications.length, before + 1, 'pre-minutes 0 tidak mengirim pengingat');
+
+    // Jangan Ganggu: notifikasi ditahan dan flag tidak ditulis.
+    const dndAt = clock('2026-11-13T04:20:00');
+    tb._notifSettings = { get_boolean: () => false };
+    tb._checkNotifications(makeInfo(dndAt, 15));
+    assert.equal(notifications.length, before + 1, 'DND menahan notifikasi');
+    assert.equal(flags.has('/cache/notified/2026-11-13-subuh-15min'), false,
+        'flag tidak ditulis saat DND agar pengingat bisa muncul setelahnya');
+
+    // DND dimatikan: pengingat yang tertunda masih bisa muncul dalam jendela.
+    tb._notifSettings = { get_boolean: () => true };
+    tb._checkNotifications(makeInfo(dndAt, 15));
+    assert.equal(notifications.length, before + 2, 'notifikasi muncul setelah DND mati');
+    assert.equal(flags.has('/cache/notified/2026-11-13-subuh-15min'), true);
+
+    assert.equal(tb._getNotifPreMinutes({ NOTIF_PRE_MINUTES: 99 }), 30);
+    assert.equal(tb._getNotifPreMinutes({}), 10);
+    assert.equal(tb._getSnoozeMinutes({ NOTIF_SNOOZE_MINUTES: 1 }), 5);
+    assert.equal(tb._getSnoozeMinutes({}), 30);
+    tb._notifSettings = null;
+}
+
+// Suara adhan kustom dipakai bila berkas ada; fallback ke nada tema bila tidak.
+{
+    const tb = Object.create(Button.prototype);
+    tb._isDestroyed = false;
+    tb._extension = {
+        dir: { get_child: () => ({ get_child: () => ({ query_exists: () => false }) }) },
+    };
+    tb._cancellable = null;
+    tb._readConfigFile = () => ({ ADHAN_FILE: '/sounds/adhan.ogg' });
+
+    files.set('/sounds/adhan.ogg', 'audio');
+    soundPlays.length = 0;
+    tb._playChime();
+    assert.equal(soundPlays.length, 1);
+    assert.equal(soundPlays[0].path, '/sounds/adhan.ogg');
+    assert.match(soundPlays[0].description, /Sholat Next/);
+
+    files.delete('/sounds/adhan.ogg');
+    soundPlays.length = 0;
+    tb._playChime();
+    assert.equal(soundPlays.length, 1);
+    assert.equal(soundPlays[0].theme, 'complete');
 }
 
 // Cache config di memori: panggilan berulang tidak membaca GSettings; invalidasi membaca ulang.

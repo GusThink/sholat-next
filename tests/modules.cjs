@@ -172,9 +172,10 @@ function load(files, exports) {
         assert.ok(a11y.dateCell('Senin', '21 Desember 2026').includes('2026'));
         assert.ok(a11y.settings.length > 0);
         const locale = I18N[code];
-        assert.ok(locale.quickSnooze.length > 0);
+        assert.ok(locale.quickSnooze(30).includes('30'));
         assert.ok(locale.quickCalendar.length > 0);
         assert.ok(locale.quickLocation.length > 0);
+        assert.ok(locale.notif.preBody('Subuh', '04:35', 15).includes('15'));
         assert.ok(locale.snoozeBody(30).includes('30'));
     }
 
