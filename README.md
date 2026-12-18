@@ -76,6 +76,13 @@ Klik ikon **Gear (⚙️)** langsung di sudut kanan atas kartu jadwal sholat, ka
 
 Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyikan detik di panel (`HH:MM`), mematikan animasi kilau pill, dan memilih laju kilau 24 fps atau 30 fps. Mode panel atas dapat diringkas menjadi **nama sholat + jam** atau **lingkaran progres + hitung mundur**.
 
+### Aksesibilitas
+
+- **Pembaca layar (Orca):** panel atas mengumumkan nama sholat, jam, dan sisa waktu; tombol ikon (kiblat, cuaca, kalender, pengaturan) serta sel kalender memiliki label lengkap. Sel kalender menyebut nama hari, tanggal, bulan, dan tahun.
+- **Keyboard:** gunakan `Tab` untuk berpindah kontrol. Di grid kalender, panah kiri/kanan berpindah satu hari (mengikuti arah bahasa), panah atas/bawah satu minggu, dan `Home` kembali ke hari ini. Fokus keyboard ditandai cincin biru yang terlihat.
+- **Kontras tinggi:** bila mode kontras tinggi GNOME aktif, kartu memakai latar hitam dengan teks putih penuh dan border panel yang lebih tegas.
+- **Kurangi gerak:** mematikan *Settings → Accessibility → Seeing → Enable Animations* menghentikan kilau pill, denyut, animasi kompas, dan transisi panel/carousel.
+
 Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`
 * `api.aladhan.com`

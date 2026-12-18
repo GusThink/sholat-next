@@ -45,6 +45,15 @@ pemanggilan internal dan tes lama tidak berubah.
 6. **Hemat daya** diatur lewat `panel-show-seconds`, `panel-pill-glow`, dan
    `panel-glow-fps`. Mematikan kilau menghentikan timer 24/30 fps sepenuhnya;
    menyembunyikan detik membuat teks panel berubah sekali per menit.
+7. **Aksesibilitas**: nama aksesibel panel diperbarui hanya saat teks berubah dan
+   memuat nama sholat + jam + sisa waktu. Tombol ikon, titik carousel, sel kalender,
+   dan navigasi bulan memakai `accessible_name`. Grid kalender mendukung panah
+   kiri/kanan (RTL dibalik), atas/bawah, dan `Home`; `lib/keynav.js` menyimpan
+   logika tanggal murni yang diuji terpisah.
+8. **Kontras tinggi** dari `org.gnome.desktop.a11y.interface high-contrast`
+   menambahkan kelas `sholat-high-contrast` pada panel dan section menu; CSS
+   memaksa latar hitam/teks putih dan Cairo menebalkan ring/pill. Nilai
+   `enable-animations=false` mematikan kilau, denyut, kompas, dan transisi.
 
 ## Siklus hidup
 

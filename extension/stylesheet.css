@@ -761,3 +761,60 @@
 .nusa-card-ar .qibla-detail-city {
     letter-spacing: 0;
 }
+
+/* ========================================================
+   AKSESIBILITAS: FOKUS KEYBOARD & KONTRAS TINGGI
+   ======================================================== */
+/* Penanda fokus yang terlihat untuk navigasi Tab/panah. Memakai box-shadow agar
+   ukuran tombol tidak bergeser seperti bila memakai border. */
+.card-nav-btn:focus,
+.card-gear-btn:focus,
+.card-arrow-btn:focus,
+.card-dot-btn:focus,
+.calendar-date-cell:focus,
+.calendar-nav-arrow-btn:focus,
+.nusa-qibla-btn:focus,
+.nusa-weather-btn:focus {
+    box-shadow: 0 0 0 2px #62a0ea;
+}
+
+/* Palet kontras tinggi dipasang dari org.gnome.desktop.a11y.interface high-contrast.
+   Latar kartu dibuat hitam pekat dan semua teks redup dinaikkan ke putih penuh. */
+.sholat-high-contrast .nusa-card-container {
+    background-color: #000000;
+    border-color: #ffffff;
+    box-shadow: none;
+}
+
+.sholat-high-contrast .nusa-card-container .nusa-header-city,
+.sholat-high-contrast .nusa-card-container .nusa-weather-src,
+.sholat-high-contrast .nusa-card-container .nusa-weather-sub,
+.sholat-high-contrast .nusa-card-container .nusa-dhuha-name,
+.sholat-high-contrast .nusa-card-container .nusa-next-sub,
+.sholat-high-contrast .nusa-card-container .nusa-prayer-col-name,
+.sholat-high-contrast .nusa-card-container .nusa-prayer-col-time,
+.sholat-high-contrast .nusa-card-container .nusa-qibla-btn-hint,
+.sholat-high-contrast .nusa-card-container .qibla-compass-cardinal,
+.sholat-high-contrast .nusa-card-container .qibla-detail-note,
+.sholat-high-contrast .nusa-card-container .calendar-day-header,
+.sholat-high-contrast .nusa-card-container .calendar-header-sub,
+.sholat-high-contrast .nusa-card-container .calendar-date-cell-dim {
+    color: #ffffff;
+    opacity: 1;
+}
+
+.sholat-high-contrast .sholat-panel-countdown,
+.sholat-high-contrast .sholat-panel-hijri {
+    opacity: 1;
+}
+
+.sholat-high-contrast .card-nav-btn:focus,
+.sholat-high-contrast .card-gear-btn:focus,
+.sholat-high-contrast .card-arrow-btn:focus,
+.sholat-high-contrast .card-dot-btn:focus,
+.sholat-high-contrast .calendar-date-cell:focus,
+.sholat-high-contrast .calendar-nav-arrow-btn:focus,
+.sholat-high-contrast .nusa-qibla-btn:focus,
+.sholat-high-contrast .nusa-weather-btn:focus {
+    box-shadow: 0 0 0 3px #ffffff;
+}

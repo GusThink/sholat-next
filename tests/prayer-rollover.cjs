@@ -414,6 +414,103 @@ assert.ok(urgentPill._rects.some(r => r[0] === 'fill'), 'latar pill harus digamb
     assert.ok(tb._panelPillArea, 'border pill tetap ada tanpa kilau');
     assert.equal(tb._panelPillArea.visible, true);
 }
+
+// Gerak dikurangi (org.gnome.desktop.interface enable-animations=false).
+{
+    timerSources.clear();
+    const tb = Object.create(Button.prototype);
+    tb._isDestroyed = false;
+    tb._reducedMotion = true;
+    tb._panelPillLightTimer = null;
+    tb._panelPillLightPhase = 0;
+    tb._panelPillArea = makeAreaStub();
+    tb._readConfigFile = () => ({ PANEL_PILL_GLOW: true, PANEL_GLOW_FPS: 30 });
+    tb._startPanelPillLight();
+    assert.equal(tb._panelPillLightTimer, null, 'gerak dikurangi menghentikan kilau');
+
+    // Denyut urgent diganti border statis terang (pulse 0) tanpa timer tambahan.
+    tb._panelUrgentPhase = 5;
+    tb._panelCountLabel = { style_class: 'sholat-panel-countdown-urgent', style: '', visible: true };
+    tb._panelCountRow = { visible: true };
+    tb._panelDateMode = false;
+    tb._applyPanelPill();
+    assert.equal(tb._panelPulseT, 0, 'denyut harus berhenti saat gerak dikurangi');
+    assert.ok(tb._panelCountLabel.style.includes('color: #a5d0ff'),
+        'border/label urgent tetap tegas tanpa denyut');
+}
+
+// Label pembaca layar panel mengikuti isi yang tampil.
+{
+    const makeLabel = () => ({
+        text: '', style_class: '', visible: false,
+        set_text(value) { this.text = value; },
+    });
+    const loc = {
+        loading: 'Memuat...',
+        dayNames: ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', "Jum'at", 'Sabtu'],
+        gregorianMonths: ['', 'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+            'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'],
+        a11y: {
+            panel: (name, time, countdown) => `${name} ${time} ${countdown}`.trim(),
+            panelDate: (gregorian, hijri) => `${gregorian} ${hijri}`.trim(),
+            panelLoading: 'memuat jadwal',
+        },
+    };
+    const makeButton = () => {
+        const tb = Object.create(Button.prototype);
+        tb._isDestroyed = false;
+        tb._readConfigFile = () => ({ PANEL_SHOW_SECONDS: true });
+        tb._syncPanelLayout = () => {};
+        tb._readHijriDate = () => '';
+        tb._applyPanelPill = () => {};
+        tb._panelNameLabel = makeLabel();
+        tb._panelTimeLabel = makeLabel();
+        tb._panelCountLabel = makeLabel();
+        tb._panelCountRow = { visible: false };
+        tb._panelTextBox = { get_stage: () => null, opacity: 255 };
+        tb._ringArea = { get_stage: () => null, queue_repaint() {} };
+        tb._panelDateMode = false;
+        tb._panelUrgent = false;
+        tb._panelPulseT = 0;
+        tb._panelUrgentPhase = 0;
+        tb._lastPanelModeIsDate = null;
+        tb._panelMode = 'full';
+        tb._reducedMotion = false;
+        tb._highContrast = false;
+        return tb;
+    };
+    const nowStub = { get_day_of_week: () => 1, get_month: () => 12, get_day_of_month: () => 21, get_year: () => 2026 };
+
+    const countdown = makeButton();
+    countdown._renderPanelWidget({
+        config: { LANGUAGE: 'id', PANEL_MODE: 'full', PANEL_DATE_ROTATION: false },
+        loc, schedule: december, now: nowStub,
+        nextP: { id: 'maghrib', name: 'Maghrib', time: '18:16' },
+        diffSec: 600, progress: 0.5,
+    });
+    assert.equal(countdown.accessible_name, 'Maghrib 18:16 00:10:00');
+    assert.equal(countdown._panelCountLabel.text, '00:10:00');
+
+    // Mode nama + jam tidak menyebut hitung mundur yang disembunyikan.
+    countdown._renderPanelWidget({
+        config: { LANGUAGE: 'id', PANEL_MODE: 'name-time', PANEL_DATE_ROTATION: false },
+        loc, schedule: december, now: nowStub,
+        nextP: { id: 'maghrib', name: 'Maghrib', time: '18:16' },
+        diffSec: 600, progress: 0.5,
+    });
+    assert.equal(countdown.accessible_name, 'Maghrib 18:16');
+
+    // Rotasi tanggal: nama aksesibel memuat tanggal Masehi.
+    const dateMode = makeButton();
+    dateMode._renderPanelWidget({
+        config: { LANGUAGE: 'id', PANEL_MODE: 'full', PANEL_DATE_ROTATION: true },
+        loc, schedule: december, now: nowStub,
+        nextP: { id: 'maghrib', name: 'Maghrib', time: '18:16' },
+        diffSec: 3600, progress: 0.5,
+    }, true);
+    assert.ok(dateMode.accessible_name.includes('21 Des 2026'));
+}
+
 // Mode tanggal/hijriah: baris terlihat tetapi pill tidak digambar (di-destroy).
 {
     let destroyed = false;

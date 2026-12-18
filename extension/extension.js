@@ -24,6 +24,7 @@ import {
     formatWeatherSubline,
 } from './lib/weather.js';
 import {getHijriForDate, getFastingInfo, getHijriMonthRangeString} from './lib/hijri.js';
+import {shiftCalendarDate, dateKey} from './lib/keynav.js';
 
 const CairoCtx = (typeof globalThis !== 'undefined' && globalThis.__sholatCairo) || Cairo;
 
@@ -75,6 +76,11 @@ class SholatNextButton extends PanelMenu.Button {
         this._displayDiffSec = null;
         this._lastPanelRgb = null;
         this._lastRingForegroundKey = null;
+        this._highContrast = false;
+        this._reducedMotion = false;
+        this._a11ySettings = null;
+        this._a11yChangedId = null;
+        this._ifaceAnimChangedId = null;
 
         // Lingkaran progres di kiri panel (penanda kemajuan menuju sholat berikutnya).
         // Tanpa bullet: hitung mundur tampil sebagai jam penuh HH:MM:SS agar tidak terbaca sebagai jam.
@@ -130,6 +136,7 @@ class SholatNextButton extends PanelMenu.Button {
         this._panelCountRow.add_child(this._panelCountLabel);
         this._panelPillArea = null;
         this._panelPillAllocSignalId = null;
+        this._calCellButtons = null;
 
         this._syncPanelLayout(initConfig.LANGUAGE === 'ar', initConfig.PANEL_MODE || 'full');
         this.add_child(this._box);
@@ -199,8 +206,24 @@ class SholatNextButton extends PanelMenu.Button {
                         this._buildMenu();
                     }
                 });
+                this._ifaceAnimChangedId = this._ifaceSettings.connect('changed::enable-animations', () => {
+                    if (!this._isDestroyed) this._syncA11yState();
+                });
             }
         } catch (e) {}
+
+        // Preferensi aksesibilitas sistem: mode kontras tinggi memakai palet panel/kartu
+        // yang lebih tegas; mematikan animasi menghentikan kilau, denyut, dan transisi.
+        try {
+            const schemaSource = Gio.SettingsSchemaSource.get_default();
+            if (schemaSource && schemaSource.lookup('org.gnome.desktop.a11y.interface', true)) {
+                this._a11ySettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.a11y.interface' });
+                this._a11yChangedId = this._a11ySettings.connect('changed::high-contrast', () => {
+                    if (!this._isDestroyed) this._syncA11yState();
+                });
+            }
+        } catch (e) {}
+        this._syncA11yState();
 
         // Build menu immediately so menu is NEVER empty and opens on click
         this._buildMenu();
@@ -280,6 +303,57 @@ class SholatNextButton extends PanelMenu.Button {
         if (!this._timeoutId) this._scheduleTimer(30);
     }
 
+    _syncA11yState() {
+        const highContrast = this._a11ySettings
+            ? this._a11ySettings.get_boolean('high-contrast')
+            : false;
+        const reducedMotion = this._ifaceSettings
+            ? !this._ifaceSettings.get_boolean('enable-animations')
+            : false;
+        this._highContrast = highContrast;
+        this._reducedMotion = reducedMotion;
+
+        for (const actor of [this._box, this._section ? this._section.actor : null]) {
+            if (!actor) continue;
+            if (highContrast) {
+                actor.add_style_class_name('sholat-high-contrast');
+            } else {
+                actor.remove_style_class_name('sholat-high-contrast');
+            }
+        }
+
+        if (reducedMotion) {
+            this._panelPulseT = 0;
+            this._panelUrgentPhase = 0;
+            this._animProgress = 1.0;
+            this._stopPanelPillLight();
+            this._stopSunAnimation();
+            this._stopQiblaCompassAnimation();
+        } else if (this.menu && this.menu.isOpen) {
+            if (this._activeCardIndex === 0) {
+                this._startSunAnimation();
+            } else if (this._activeCardIndex === 2) {
+                this._startQiblaCompassAnimation();
+            }
+        }
+
+        if (this._ringArea && this._ringArea.get_stage()) this._ringArea.queue_repaint();
+        if (this._panelPillArea && this._panelPillArea.get_stage()) this._panelPillArea.queue_repaint();
+        // Pada konstruktor _update belum berjalan (_timeoutId masih null); panggil hanya
+        // saat perubahan setting agar panel langsung memakai gaya kontras/gerak baru.
+        if (this._timeoutId) {
+            this._update();
+            this._buildMenu();
+        }
+    }
+
+    // Nama aksesibel hanya ditulis bila berubah agar Orca tidak menerima notifikasi
+    // berulang pada setiap tick.
+    _setA11yName(actor, name) {
+        if (!actor || !name) return;
+        if (actor.accessible_name !== name) actor.accessible_name = name;
+    }
+
     _getPanelForegroundRgb() {
         if (this._lastPanelRgb) return this._lastPanelRgb;
         let r = 0.96, g = 0.96, b = 0.98;
@@ -318,14 +392,15 @@ class SholatNextButton extends PanelMenu.Button {
         const endAngle = startAngle + prog * 2 * Math.PI;
 
         // Lingkaran latar (jalur penuh, redup)
-        cr.setLineWidth(2.0);
-        cr.setSourceRGBA(fg.r, fg.g, fg.b, 0.22);
+        const hc = this._highContrast;
+        cr.setLineWidth(hc ? 2.6 : 2.0);
+        cr.setSourceRGBA(fg.r, fg.g, fg.b, hc ? 0.55 : 0.22);
         cr.arc(cx, cy, r, 0, 2 * Math.PI);
         cr.stroke();
 
         // Busur progres yang terisi seiring waktu menuju sholat berikutnya
         cr.setLineCap(Cairo.LineCap.ROUND);
-        cr.setLineWidth(2.2);
+        cr.setLineWidth(hc ? 2.8 : 2.2);
         cr.setSourceRGBA(
             fg.r * 0.45 + 0.38 * 0.55,
             fg.g * 0.45 + 0.68 * 0.55,
@@ -354,6 +429,7 @@ class SholatNextButton extends PanelMenu.Button {
         const [w, h] = area.get_surface_size();
         if (w < 2 || h < 2) return;
         const k = urgent ? Math.max(0, Math.min(1, this._panelPulseT || 0)) : 0;
+        const hc = this._highContrast;
         const inset = 1.0;
         const rw = w - inset * 2;
         const rh = h - inset * 2;
@@ -366,7 +442,7 @@ class SholatNextButton extends PanelMenu.Button {
         };
         cr.setLineJoin(CairoCtx.LineJoin.ROUND);
         // 1. Latar pill: redup saat normal, menguat saat denyut.
-        cr.setSourceRGBA(0.20, 0.45, 0.80, urgent ? 0.18 + 0.24 * k : 0.06);
+        cr.setSourceRGBA(0.20, 0.45, 0.80, urgent ? 0.18 + 0.24 * k : (hc ? 0.22 : 0.06));
         trace();
         cr.fill();
         // 2. Glow luar: tidak ada saat normal, mengembang saat denyut.
@@ -381,8 +457,8 @@ class SholatNextButton extends PanelMenu.Button {
             cr.setLineWidth(1.3 + 0.9 * k);
             cr.setSourceRGBA(0.50, 0.78, 1.0, 0.65 + 0.35 * k);
         } else {
-            cr.setLineWidth(1.1);
-            cr.setSourceRGBA(0.55, 0.65, 0.80, 0.30);
+            cr.setLineWidth(hc ? 1.7 : 1.1);
+            cr.setSourceRGBA(0.55, 0.65, 0.80, hc ? 0.90 : 0.30);
         }
         trace();
         cr.stroke();
@@ -427,7 +503,7 @@ class SholatNextButton extends PanelMenu.Button {
         for (let i = 1; i < points.length; i++) {
             const [x0, y0] = points[i - 1];
             const [x1, y1, u] = points[i];
-            cr.setSourceRGBA(0.38, 0.68, 1.0, (urgent ? 0.42 : 0.28) * Math.pow(u, 1.6));
+            cr.setSourceRGBA(0.38, 0.68, 1.0, (urgent ? 0.42 : (hc ? 0.52 : 0.28)) * Math.pow(u, 1.6));
             cr.setLineWidth((urgent ? 4.6 : 3.8) * (0.45 + 0.55 * u));
             cr.newSubPath();
             cr.moveTo(x0, y0);
@@ -452,7 +528,7 @@ class SholatNextButton extends PanelMenu.Button {
         const rawFps = Number(config.PANEL_GLOW_FPS);
         const fps = Number.isFinite(rawFps) ? Math.min(30, Math.max(24, Math.round(rawFps))) : 30;
         return {
-            enabled: config.PANEL_PILL_GLOW !== false,
+            enabled: config.PANEL_PILL_GLOW !== false && !this._reducedMotion,
             fps,
             intervalMs: Math.round(1000 / fps),
         };
@@ -524,7 +600,7 @@ class SholatNextButton extends PanelMenu.Button {
             || label.style_class === 'sholat-panel-countdown-urgent';
         let nextStyle;
         if (urgent) {
-            this._panelPulseT = this._urgentPulseValue();
+            this._panelPulseT = this._reducedMotion ? 0 : this._urgentPulseValue();
             // Warna & bobot teks inline agar tidak kalah oleh selector top bar tema.
             nextStyle = isCountdownLabel ? 'padding: 1px 9px; color: #a5d0ff; font-weight: 700;' : '';
         } else {
@@ -679,6 +755,13 @@ class SholatNextButton extends PanelMenu.Button {
     _startSunAnimation() {
         this._stopSunAnimation();
         this._pulseAngle = 0;
+        // Mode gerak dikurangi: tampilkan posisi akhir tanpa timer 60 fps.
+        if (this._reducedMotion) {
+            this._animProgress = 1.0;
+            if (this._arcArea && this._arcArea.get_stage()) this._arcArea.queue_repaint();
+            if (this._pBar && this._pBar.get_stage()) this._pBar.queue_repaint();
+            return;
+        }
         this._animProgress = 0;
         this._animStartTime = GLib.get_monotonic_time();
         const durationUs = 2400 * 1000; // 2400ms (2.4s) serene and majestic glide duration
@@ -749,7 +832,7 @@ class SholatNextButton extends PanelMenu.Button {
 
     _startQiblaCompassAnimation() {
         this._stopQiblaCompassAnimation();
-        if (!this._qiblaCompassArea || !this.menu.isOpen) return;
+        if (!this._qiblaCompassArea || !this.menu.isOpen || this._reducedMotion) return;
         this._qiblaCompassStartUs = GLib.get_monotonic_time();
         const durationUs = 2600 * 1000;
         this._qiblaCompassWobbleDeg = 0;
@@ -813,7 +896,16 @@ class SholatNextButton extends PanelMenu.Button {
             this._ifaceSettings.disconnect(this._ifaceSettingsChangedId);
             this._ifaceSettingsChangedId = null;
         }
+        if (this._ifaceSettings && this._ifaceAnimChangedId) {
+            this._ifaceSettings.disconnect(this._ifaceAnimChangedId);
+            this._ifaceAnimChangedId = null;
+        }
         this._ifaceSettings = null;
+        if (this._a11ySettings && this._a11yChangedId) {
+            this._a11ySettings.disconnect(this._a11yChangedId);
+            this._a11yChangedId = null;
+        }
+        this._a11ySettings = null;
         if (this.menu && this._menuOpenChangedId) {
             this.menu.disconnect(this._menuOpenChangedId);
             this._menuOpenChangedId = null;
@@ -836,6 +928,7 @@ class SholatNextButton extends PanelMenu.Button {
         this._panelNameLabel = null;
         this._panelTimeLabel = null;
         this._panelCountLabel = null;
+        this._calCellButtons = null;
         this._lastPanelRgb = null;
         this._lastRingForegroundKey = null;
         this._cardPrayerInfo = null;
@@ -1168,6 +1261,7 @@ class SholatNextButton extends PanelMenu.Button {
                 if (label.style_class !== cls) label.style_class = cls;
             };
 
+            let a11yName = '';
             if (!schedule) {
                 setText(this._panelNameLabel, loc.loading);
                 setStyleClass(this._panelNameLabel, 'sholat-panel-name');
@@ -1177,6 +1271,7 @@ class SholatNextButton extends PanelMenu.Button {
                 if (this._panelCountLabel.visible) this._panelCountLabel.visible = false;
                 this._panelDateMode = false;
                 this._panelUrgent = false;
+                this._setA11yName(this, loc.a11y.panelLoading);
                 this._applyPanelPill();
                 return;
             }
@@ -1186,6 +1281,7 @@ class SholatNextButton extends PanelMenu.Button {
                 const mName = isAr ? loc.gregorianMonths[now.get_month()] : loc.gregorianMonths[now.get_month()].substring(0, 3);
                 const masehiStr = `${dayName}, ${now.get_day_of_month()} ${mName} ${now.get_year()}`;
                 const hijriStr = this._readHijriDate(config.KOREKSI_HIJRI, config) || '';
+                a11yName = loc.a11y.panelDate(masehiStr, hijriStr);
 
                 setText(this._panelNameLabel, masehiStr);
                 setStyleClass(this._panelNameLabel, 'sholat-panel-name');
@@ -1210,7 +1306,8 @@ class SholatNextButton extends PanelMenu.Button {
                 setStyleClass(this._panelTimeLabel, 'sholat-panel-time');
                 if (!this._panelTimeLabel.visible) this._panelTimeLabel.visible = true;
 
-                setText(this._panelCountLabel, this._formatPanelCountdown(diffSec));
+                const countdownText = this._formatPanelCountdown(diffSec);
+                setText(this._panelCountLabel, countdownText);
                 setStyleClass(
                     this._panelCountLabel,
                     isUrgent ? 'sholat-panel-countdown-urgent' : 'sholat-panel-countdown'
@@ -1221,14 +1318,20 @@ class SholatNextButton extends PanelMenu.Button {
                 // Jangan reset fase denyut di sini: _tick sudah memajukannya; hanya reset bila keluar jendela.
                 if (!isUrgent) this._panelUrgentPhase = 0;
                 this._panelUrgent = isUrgent;
+                a11yName = loc.a11y.panel(
+                    nextP.name,
+                    nextP.time,
+                    panelMode === 'name-time' ? '' : countdownText
+                );
             }
+            this._setA11yName(this, a11yName);
             this._applyPanelPill();
         };
 
         const modeChanged = (this._lastPanelModeIsDate !== null && this._lastPanelModeIsDate !== actuallyShowDate);
         this._lastPanelModeIsDate = actuallyShowDate;
 
-        if (modeChanged && this._panelTextBox.get_stage()) {
+        if (modeChanged && this._panelTextBox.get_stage() && !this._reducedMotion) {
             this._panelTextBox.remove_all_transitions();
             this._panelTextBox.ease({
                 opacity: 0,
@@ -1245,6 +1348,7 @@ class SholatNextButton extends PanelMenu.Button {
                 },
             });
         } else {
+            if (modeChanged) this._panelTextBox.opacity = 255;
             applyText();
         }
     }
@@ -1287,7 +1391,7 @@ class SholatNextButton extends PanelMenu.Button {
             this._panelShowDate = false;
             // Fase denyut hanya maju di jendela 10 menit agar denyutan tidak melompat saat masuk.
             const inUrgentWindow = diffSec <= 600 && nextP && nextP.id !== 'terbit';
-            if (inUrgentWindow) {
+            if (inUrgentWindow && !this._reducedMotion) {
                 this._panelUrgentPhase = (this._panelUrgentPhase || 0) + 1;
             } else {
                 this._panelUrgentPhase = 0;
@@ -1786,6 +1890,8 @@ class SholatNextButton extends PanelMenu.Button {
     }
 
     _isLightTheme(config) {
+        // Kontras tinggi selalu memakai palet gelap: latar hitam + teks putih.
+        if (this._highContrast) return false;
         const mode = config ? (config.THEME_MODE || 'dark') : 'dark';
         if (mode === 'light') return true;
         if (mode === 'dark') return false;
@@ -2318,6 +2424,7 @@ class SholatNextButton extends PanelMenu.Button {
             qiblaBtn.connect('clicked', () => {
                 this._setCardIndex(2);
             });
+            this._setA11yName(qiblaBtn, loc.a11y.qibla);
 
             const qiblaInner = new St.BoxLayout({
                 orientation: Clutter.Orientation.HORIZONTAL,
@@ -2435,6 +2542,9 @@ class SholatNextButton extends PanelMenu.Button {
                 weatherInner.add_child(wSrc);
             }
             weatherBtn.set_child(weatherInner);
+            this._setA11yName(weatherBtn, loc.a11y.weather(
+                `${weatherInfo.temp}°C, ${weatherInfo.desc}`
+            ));
         }
 
         const weatherSubText = this._formatWeatherSubline(weatherInfo, isRtl);
@@ -2455,6 +2565,7 @@ class SholatNextButton extends PanelMenu.Button {
         calSwitchBtn.connect('clicked', () => {
             this._setCardIndex(1);
         });
+        this._setA11yName(calSwitchBtn, loc.a11y.calendar);
 
         const gearBtn = new St.Button({
             style_class: 'card-nav-btn card-gear-btn',
@@ -2473,6 +2584,7 @@ class SholatNextButton extends PanelMenu.Button {
             this.menu.close();
             this._openSettings();
         });
+        this._setA11yName(gearBtn, loc.a11y.settings);
 
         if (isRtl) {
             headerBtnRow.add_child(gearBtn);
@@ -3004,6 +3116,7 @@ class SholatNextButton extends PanelMenu.Button {
     // CAROUSEL, COMPASS & CALENDAR METHODS
     // ========================================================
     _createCarouselDots(activeIdx, isRtl) {
+        const loc = getLocale(this._readConfigFile());
         const navBox = new St.BoxLayout({
             orientation: Clutter.Orientation.HORIZONTAL,
             y_align: Clutter.ActorAlign.CENTER,
@@ -3022,6 +3135,7 @@ class SholatNextButton extends PanelMenu.Button {
             const target = isRtl ? (activeIdx + 1) % 3 : (activeIdx + 2) % 3;
             this._setCardIndex(target, -1);
         });
+        this._setA11yName(leftBtn, loc.a11y.prevCard);
         navBox.add_child(leftBtn);
 
         const indices = isRtl ? [2, 1, 0] : [0, 1, 2];
@@ -3039,6 +3153,7 @@ class SholatNextButton extends PanelMenu.Button {
             btn.connect('clicked', () => {
                 this._setCardIndex(i);
             });
+            this._setA11yName(btn, loc.a11y.cards[i] || loc.a11y.cards[0]);
             navBox.add_child(btn);
         }
 
@@ -3054,6 +3169,7 @@ class SholatNextButton extends PanelMenu.Button {
             const target = isRtl ? (activeIdx + 2) % 3 : (activeIdx + 1) % 3;
             this._setCardIndex(target, 1);
         });
+        this._setA11yName(rightBtn, loc.a11y.nextCard);
         navBox.add_child(rightBtn);
 
         return navBox;
@@ -3313,6 +3429,7 @@ class SholatNextButton extends PanelMenu.Button {
         prayerSwitchBtn.connect('clicked', () => {
             this._setCardIndex(0);
         });
+        this._setA11yName(prayerSwitchBtn, loc.a11y.prayerCard);
 
         const dotsBox = this._createCarouselDots(2, isRtl);
         dotsBox.x_expand = true;
@@ -3334,6 +3451,7 @@ class SholatNextButton extends PanelMenu.Button {
         calSwitchBtn.connect('clicked', () => {
             this._setCardIndex(1);
         });
+        this._setA11yName(calSwitchBtn, loc.a11y.calendar);
 
         const qiblaGearBtn = new St.Button({
             style_class: 'card-nav-btn card-gear-btn',
@@ -3352,6 +3470,7 @@ class SholatNextButton extends PanelMenu.Button {
             this.menu.close();
             this._openSettings();
         });
+        this._setA11yName(qiblaGearBtn, loc.a11y.settings);
 
         if (isRtl) {
             rightNavBox.add_child(qiblaGearBtn);
@@ -3621,24 +3740,28 @@ class SholatNextButton extends PanelMenu.Button {
         this._activeCardIndex = targetIdx;
         this._trackX = targetX;
 
-        this._orderedPages.forEach((page, visIdx) => {
-            if (!page) return;
-            const startPx = page.translation_x;
-            const endPx = targetX + visIdx * stride;
-            const isMovingThroughView = (startPx < w && (startPx + w) > 0) || (endPx < w && (endPx + w) > 0);
-            page.remove_all_transitions();
-            page.opacity = isMovingThroughView ? 255 : 0;
-            page.ease({
-                translation_x: endPx,
-                duration: durationMs,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-                onComplete: () => {
-                    if (this._carouselAnimToken === token) {
-                        page.opacity = (visIdx === clampedVis) ? 255 : 0;
-                    }
-                },
+        if (this._reducedMotion) {
+            this._setTrackX(targetX);
+        } else {
+            this._orderedPages.forEach((page, visIdx) => {
+                if (!page) return;
+                const startPx = page.translation_x;
+                const endPx = targetX + visIdx * stride;
+                const isMovingThroughView = (startPx < w && (startPx + w) > 0) || (endPx < w && (endPx + w) > 0);
+                page.remove_all_transitions();
+                page.opacity = isMovingThroughView ? 255 : 0;
+                page.ease({
+                    translation_x: endPx,
+                    duration: durationMs,
+                    mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                    onComplete: () => {
+                        if (this._carouselAnimToken === token) {
+                            page.opacity = (visIdx === clampedVis) ? 255 : 0;
+                        }
+                    },
+                });
             });
-        });
+        }
 
         if (targetIdx === 0) {
             this._startSunAnimation();
@@ -4115,6 +4238,7 @@ class SholatNextButton extends PanelMenu.Button {
         prayerSwitchBtn.connect('clicked', () => {
             this._setCardIndex(0);
         });
+        this._setA11yName(prayerSwitchBtn, loc.a11y.prayerCard);
 
         // Center dots
         const dotsBox = this._createCarouselDots(1, isRtl);
@@ -4142,6 +4266,7 @@ class SholatNextButton extends PanelMenu.Button {
             this._selectedCalDate = today;
             this._refreshCalendarCard();
         });
+        this._setA11yName(todayBtn, loc.a11y.today);
 
         const calGearBtn = new St.Button({
             style_class: 'card-nav-btn card-gear-btn',
@@ -4160,6 +4285,7 @@ class SholatNextButton extends PanelMenu.Button {
             this.menu.close();
             this._openSettings();
         });
+        this._setA11yName(calGearBtn, loc.a11y.settings);
 
         if (isRtl) {
             rightNavBox.add_child(calGearBtn);
@@ -4330,6 +4456,7 @@ class SholatNextButton extends PanelMenu.Button {
             }
             this._refreshCalendarCard();
         });
+        this._setA11yName(prevMonthBtn, loc.a11y.prevMonth);
 
         const monthTitleBox = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
@@ -4369,6 +4496,7 @@ class SholatNextButton extends PanelMenu.Button {
             }
             this._refreshCalendarCard();
         });
+        this._setA11yName(nextMonthBtn, loc.a11y.nextMonth);
 
         if (isRtl) {
             monthNavRow.add_child(nextMonthBtn);
@@ -4413,6 +4541,7 @@ class SholatNextButton extends PanelMenu.Button {
     _populateCalendarGrid(config) {
         if (!this._calGridBox) return;
         this._calGridBox.destroy_all_children();
+        this._calCellButtons = new Map();
 
         const year = this._calYear;
         const month = this._calMonth;
@@ -4463,23 +4592,17 @@ class SholatNextButton extends PanelMenu.Button {
         }
 
         const today = new Date();
-        const todayYMD = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-        const selectedYMD = this._selectedCalDate
-            ? `${this._selectedCalDate.getFullYear()}-${String(this._selectedCalDate.getMonth() + 1).padStart(2, '0')}-${String(this._selectedCalDate.getDate()).padStart(2, '0')}`
-            : todayYMD;
+        const todayYMD = dateKey(today);
+        const selectedYMD = this._selectedCalDate ? dateKey(this._selectedCalDate) : todayYMD;
 
         const loc = getLocale(config);
         const isLight = this._isLightTheme(config);
         const isRtl = (config.LANGUAGE === 'ar');
-        const dayHeaders = [
-            { text: loc.dayHeaders[0], cls: 'calendar-day-header calendar-day-header-sun' },
-            { text: loc.dayHeaders[1], cls: 'calendar-day-header' },
-            { text: loc.dayHeaders[2], cls: 'calendar-day-header' },
-            { text: loc.dayHeaders[3], cls: 'calendar-day-header' },
-            { text: loc.dayHeaders[4], cls: 'calendar-day-header' },
-            { text: loc.dayHeaders[5], cls: 'calendar-day-header calendar-day-header-fri' },
-            { text: loc.dayHeaders[6], cls: 'calendar-day-header' },
-        ];
+        const dayHeaderClass = (col) => {
+            if (col === 0) return 'calendar-day-header calendar-day-header-sun';
+            if (col === 5) return 'calendar-day-header calendar-day-header-fri';
+            return 'calendar-day-header';
+        };
 
         for (let i = 0; i < 7; i++) {
             const c = isRtl ? (6 - i) : i;
@@ -4497,8 +4620,8 @@ class SholatNextButton extends PanelMenu.Button {
                 style: 'width: 32px; height: 20px; margin-bottom: 2px;',
             });
             const headerLbl = new St.Label({
-                text: dayHeaders[c].text,
-                style_class: dayHeaders[c].cls,
+                text: loc.dayHeaders[c],
+                style_class: dayHeaderClass(c),
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
             });
@@ -4508,7 +4631,7 @@ class SholatNextButton extends PanelMenu.Button {
             // 2. The 6 Date cells for this column (rows 0 to 5)
             for (let r = 0; r < 6; r++) {
                 const cell = cells[r * 7 + c];
-                const cellYMD = `${cell.date.getFullYear()}-${String(cell.date.getMonth() + 1).padStart(2, '0')}-${String(cell.date.getDate()).padStart(2, '0')}`;
+                const cellYMD = dateKey(cell.date);
                 const isToday = (cellYMD === todayYMD);
                 const isSelected = (cellYMD === selectedYMD);
 
@@ -4555,6 +4678,18 @@ class SholatNextButton extends PanelMenu.Button {
                 };
                 btn.connect('clicked', onDateClicked);
 
+                // Label pembaca layar: nomor hari saja tidak cukup, sertakan nama hari,
+                // bulan, tahun, serta status hari ini/dipilih.
+                const dayName = loc.dayNames[cell.date.getDay()];
+                const monthName = loc.gregorianMonths[cell.date.getMonth() + 1];
+                let a11yDate = loc.a11y.dateCell(dayName, `${cell.dayNum} ${monthName} ${cell.date.getFullYear()}`);
+                if (isToday) a11yDate += `, ${loc.a11y.today}`;
+                if (isSelected) a11yDate += `, ${loc.a11y.selected}`;
+                this._setA11yName(btn, a11yDate);
+                btn.connect('key-press-event', (actor, event) =>
+                    this._onCalendarKeyPress(event, cell.date, config, isRtl));
+                this._calCellButtons.set(cellYMD, btn);
+
                 cellBox.add_child(btn);
 
                 // Fasting indicator dot placed cleanly underneath the circle button
@@ -4585,6 +4720,50 @@ class SholatNextButton extends PanelMenu.Button {
 
             this._calGridBox.add_child(colBox);
         }
+    }
+
+    // Navigasi keyboard grid kalender: panah = hari/minggu, Home = hari ini.
+    // Fokus dipindahkan ke tombol tanggal tujuan agar pengguna keyboard tidak kehilangan posisi.
+    _onCalendarKeyPress(event, date, config, isRtl) {
+        const sym = event.get_key_symbol();
+        let key = null;
+        if (sym === Clutter.KEY_Left) key = 'left';
+        else if (sym === Clutter.KEY_Right) key = 'right';
+        else if (sym === Clutter.KEY_Up) key = 'up';
+        else if (sym === Clutter.KEY_Down) key = 'down';
+        else if (sym === Clutter.KEY_Home) key = 'home';
+        else return Clutter.EVENT_PROPAGATE;
+
+        if (key === 'home') {
+            const today = new Date();
+            this._selectedCalDate = today;
+            this._calYear = today.getFullYear();
+            this._calMonth = today.getMonth() + 1;
+            this._refreshCalendarCard();
+            this._focusCalendarDate(today);
+            return Clutter.EVENT_STOP;
+        }
+
+        const target = shiftCalendarDate(date, key, isRtl);
+        if (!target) return Clutter.EVENT_PROPAGATE;
+        this._selectedCalDate = target;
+        const monthChanged = target.getFullYear() !== this._calYear
+            || (target.getMonth() + 1) !== this._calMonth;
+        if (monthChanged) {
+            this._calYear = target.getFullYear();
+            this._calMonth = target.getMonth() + 1;
+            this._refreshCalendarCard();
+        } else {
+            this._populateCalendarGrid(config);
+            this._updateCalendarDetail(target, config);
+        }
+        this._focusCalendarDate(target);
+        return Clutter.EVENT_STOP;
+    }
+
+    _focusCalendarDate(date) {
+        const actor = this._calCellButtons ? this._calCellButtons.get(dateKey(date)) : null;
+        if (actor) actor.grab_key_focus();
     }
 
     _updateCalendarDetail(date, config) {

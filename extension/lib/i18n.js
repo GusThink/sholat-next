@@ -52,6 +52,27 @@ export const I18N = {
         qiblaNorthNote: 'Utara sejati (0°) berada di bagian atas kompas',
         qiblaNoCoords: 'Koordinat lokasi belum tersedia',
         hijriSuffix: ' H',
+        // Label pembaca layar (Orca) untuk panel dan tombol ikon.
+        a11y: {
+            panel: (name, time, countdown) => countdown
+                ? `Sholat Next: ${name} ${time}, ${countdown} lagi`
+                : `Sholat Next: ${name} ${time}`,
+            panelDate: (gregorian, hijri) => `Sholat Next: ${gregorian}${hijri ? `, ${hijri}` : ''}`,
+            panelLoading: 'Sholat Next: memuat jadwal sholat',
+            settings: 'Buka pengaturan Sholat Next',
+            calendar: 'Buka kalender',
+            prayerCard: 'Kembali ke jadwal sholat',
+            qibla: 'Buka kompas arah kiblat',
+            weather: (text) => `Cuaca ${text}. Aktifkan untuk menyegarkan data.`,
+            today: 'Hari ini',
+            prevMonth: 'Bulan sebelumnya',
+            nextMonth: 'Bulan berikutnya',
+            prevCard: 'Kartu sebelumnya',
+            nextCard: 'Kartu berikutnya',
+            cards: ['Jadwal sholat', 'Kalender', 'Kompas kiblat'],
+            dateCell: (day, date) => `${day}, ${date}`,
+            selected: 'dipilih',
+        },
         notif: {
             preTitle: 'Pengingat Waktu Sholat',
             preBody: (name, time) => `10 menit lagi menuju waktu sholat ${name} (${time})`,
@@ -130,6 +151,26 @@ export const I18N = {
         qiblaNorthNote: 'True North (0°) is at the top of the compass',
         qiblaNoCoords: 'Location coordinates not yet available',
         hijriSuffix: ' AH',
+        a11y: {
+            panel: (name, time, countdown) => countdown
+                ? `Sholat Next: ${name} ${time}, ${countdown} remaining`
+                : `Sholat Next: ${name} ${time}`,
+            panelDate: (gregorian, hijri) => `Sholat Next: ${gregorian}${hijri ? `, ${hijri}` : ''}`,
+            panelLoading: 'Sholat Next: loading prayer times',
+            settings: 'Open Sholat Next settings',
+            calendar: 'Open calendar',
+            prayerCard: 'Back to prayer times',
+            qibla: 'Open qibla compass',
+            weather: (text) => `Weather ${text}. Activate to refresh the data.`,
+            today: 'Today',
+            prevMonth: 'Previous month',
+            nextMonth: 'Next month',
+            prevCard: 'Previous card',
+            nextCard: 'Next card',
+            cards: ['Prayer times', 'Calendar', 'Qibla compass'],
+            dateCell: (day, date) => `${day}, ${date}`,
+            selected: 'selected',
+        },
         notif: {
             preTitle: 'Prayer Time Reminder',
             preBody: (name, time) => `10 minutes until ${name} prayer (${time})`,
@@ -215,6 +256,26 @@ export const I18N = {
         qiblaNorthNote: 'الشمال الحقيقي (0°) في أعلى البوصلة',
         qiblaNoCoords: 'إحداثيات الموقع غير متوفرة بعد',
         hijriSuffix: ' هـ',
+        a11y: {
+            panel: (name, time, countdown) => countdown
+                ? `شولات نكست: ${name} ${time}، باقٍ ${countdown}`
+                : `شولات نكست: ${name} ${time}`,
+            panelDate: (gregorian, hijri) => `شولات نكست: ${gregorian}${hijri ? `، ${hijri}` : ''}`,
+            panelLoading: 'شولات نكست: جارٍ تحميل مواقيت الصلاة',
+            settings: 'فتح إعدادات شولات نكست',
+            calendar: 'فتح التقويم',
+            prayerCard: 'العودة إلى مواقيت الصلاة',
+            qibla: 'فتح بوصلة القبلة',
+            weather: (text) => `الطقس ${text}. فعّل لتحديث البيانات.`,
+            today: 'اليوم',
+            prevMonth: 'الشهر السابق',
+            nextMonth: 'الشهر التالي',
+            prevCard: 'البطاقة السابقة',
+            nextCard: 'البطاقة التالية',
+            cards: ['مواقيت الصلاة', 'التقويم', 'بوصلة القبلة'],
+            dateCell: (day, date) => `${day}، ${date}`,
+            selected: 'محدد',
+        },
         notif: {
             preTitle: 'تذكير بوقت الصلاة',
             preBody: (name, time) => `تبقى ١٠ دقائق على صلاة ${name} (${time})`,

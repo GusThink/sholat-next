@@ -3,7 +3,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 
 // Urutan penting: modul yang dipakai modul lain dimuat lebih dulu.
-const LIB_ORDER = ['i18n.js', 'time.js', 'qibla.js', 'weather.js', 'hijri.js'];
+const LIB_ORDER = ['i18n.js', 'time.js', 'qibla.js', 'weather.js', 'hijri.js', 'keynav.js'];
 
 function stripModuleSyntax(src) {
     return src

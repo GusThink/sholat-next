@@ -120,6 +120,23 @@ function load(files, exports) {
     assert.equal(formatWeatherSubline(null), '');
 }
 
+// ---------- lib/keynav.js ----------
+{
+    const { shiftCalendarDate, dateKey } = load('keynav.js', ['shiftCalendarDate', 'dateKey']);
+    const base = new Date(2026, 11, 31);
+    assert.equal(dateKey(shiftCalendarDate(base, 'right')), '2027-01-01');
+    assert.equal(dateKey(shiftCalendarDate(base, 'left')), '2026-12-30');
+    assert.equal(dateKey(shiftCalendarDate(base, 'down')), '2027-01-07');
+    assert.equal(dateKey(shiftCalendarDate(base, 'up')), '2026-12-24');
+    // Arah RTL membalik panah horizontal.
+    assert.equal(dateKey(shiftCalendarDate(base, 'left', true)), '2027-01-01');
+    assert.equal(dateKey(shiftCalendarDate(base, 'right', true)), '2026-12-30');
+    assert.equal(shiftCalendarDate(base, 'home'), null);
+    assert.equal(base.getDate(), 31, 'tanggal masukan tidak boleh berubah');
+    assert.equal(dateKey(new Date(2026, 0, 5)), '2026-01-05');
+    assert.equal(dateKey(new Date(NaN)), '');
+}
+
 // ---------- lib/hijri.js + lib/i18n.js ----------
 {
     const { getLocale, I18N, DAY_NAMES } = load('i18n.js', ['I18N', 'DAY_NAMES', 'getLocale']);
@@ -128,6 +145,17 @@ function load(files, exports) {
     assert.equal(getLocale(null).code, 'id');
     assert.equal(DAY_NAMES.length, 7);
     assert.ok(I18N.ar.code === 'ar');
+
+    // Label aksesibilitas tersedia di semua bahasa dan memuat konteks yang dibutuhkan.
+    for (const code of ['id', 'en', 'ar']) {
+        const a11y = I18N[code].a11y;
+        assert.ok(a11y, `a11y hilang untuk ${code}`);
+        assert.equal(a11y.cards.length, 3);
+        assert.ok(a11y.panel('Subuh', '04:35', '00:10:00').includes('04:35'));
+        assert.ok(a11y.panel('Subuh', '04:35', '').length > 0);
+        assert.ok(a11y.dateCell('Senin', '21 Desember 2026').includes('2026'));
+        assert.ok(a11y.settings.length > 0);
+    }
 
     const { getHijriForDate, getFastingInfo, getHijriMonthRangeString } =
         load(['i18n.js', 'hijri.js'], ['getHijriForDate', 'getFastingInfo', 'getHijriMonthRangeString']);

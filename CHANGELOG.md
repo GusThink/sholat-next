@@ -18,6 +18,22 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 - Tes regresi untuk susunan panel `full`/`name-time`/`ring-countdown` dan irama
   timer mode ringkas.
 
+### Aksesibilitas
+
+- Label pembaca layar (Orca) untuk panel atas, tombol ikon kartu, titik carousel,
+  sel kalender, dan tombol navigasi bulan.
+- Navigasi keyboard grid kalender: panah kiri/kanan (satu hari, mengikuti arah RTL),
+  panah atas/bawah (satu minggu), dan `Home` untuk kembali ke hari ini.
+- Penanda fokus keyboard yang terlihat pada seluruh tombol kartu dan kalender.
+- Dukungan kontras tinggi sistem (`org.gnome.desktop.a11y.interface high-contrast`):
+  latar kartu hitam, teks putih penuh, border panel lebih tegas.
+- Menghormati pengaturan "Aktifkan animasi": kilau pill, denyut, kompas, dan
+  transisi panel/carousel berhenti saat animasi sistem dimatikan.
+
+### Diperbaiki
+
+- Header hari Sabtu pada grid kalender tidak lagi menampilkan singkatan Jumat.
+
 ## [1.1.0] - 2026-12-18
 
 ### Ditambahkan
