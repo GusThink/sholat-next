@@ -5,6 +5,15 @@ import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+import {
+    MAX_SAVED_LOCATIONS,
+    normalizeLocations,
+    serializeLocations,
+    createLocation,
+    sameLocation,
+    locationToConfigPatch,
+    currentTimezone,
+} from './lib/locations.js';
 
 export default class SholatNextPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -263,6 +272,7 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             selected: selectedCountryIdx,
         });
         countryGroup.add(countryRow);
+        let suppressCountrySignal = false;
 
         const calcMethods = [
             { id: 20, label: 'Kemenag RI (Indonesia)' },
@@ -293,7 +303,6 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             }
         });
         countryGroup.add(calcMethodRow);
-
         const schoolRow = new Adw.ComboRow({
             title: 'Mazhab Waktu Ashar',
             subtitle: 'Berlaku untuk jadwal Aladhan (Internasional / Mode Koordinat).',
@@ -478,6 +487,7 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         });
 
         countryRow.connect('notify::selected', () => {
+            if (suppressCountrySignal) return;
             const selected = countryPresets[countryRow.selected];
 
             settings.set_string('country', selected.code);
@@ -552,6 +562,170 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         customCountryRow.connect('entry-activated', applyCustomLocation);
 
         updateVisibility();
+
+        // ==========================================
+        // 4b. GRUP LOKASI TERSIMPAN
+        // ==========================================
+        const savedGroup = new Adw.PreferencesGroup({
+            title: 'Lokasi Tersimpan',
+            description: 'Simpan beberapa kota atau koordinat, lalu beralih cepat dari panel.',
+        });
+        page.add(savedGroup);
+
+        const readSaved = () => normalizeLocations(settings.get_string('saved-locations'));
+        const writeSaved = list => settings.set_string('saved-locations', serializeLocations(list));
+        const readLocationConfig = () => ({
+            LOCATION_MODE: settings.get_string('location-mode'),
+            LATITUDE: settings.get_double('latitude'),
+            LONGITUDE: settings.get_double('longitude'),
+            CITY_ID: settings.get_string('city-id'),
+            CITY_NAME: settings.get_string('city-name'),
+            COUNTRY: settings.get_string('country'),
+            COUNTRY_NAME: settings.get_string('country-name'),
+            BMKG_ADM4: settings.get_string('bmkg-adm4'),
+            BMKG_AREA_LABEL: settings.get_string('bmkg-area-label'),
+            CALC_METHOD: settings.get_int('calc-method'),
+        });
+
+        const autoTzRow = new Adw.SwitchRow({
+            title: 'Ikuti Perubahan Zona Waktu',
+            subtitle: 'Beralih otomatis ke lokasi tersimpan yang cocok saat zona waktu sistem berubah.',
+            active: settings.get_boolean('auto-switch-timezone'),
+        });
+        settings.bind('auto-switch-timezone', autoTzRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        savedGroup.add(autoTzRow);
+
+        const saveCurrentRow = new Adw.ActionRow({
+            title: 'Simpan Lokasi Saat Ini',
+            subtitle: formatLocationSubtitle(),
+        });
+        const saveCurrentBtn = new Gtk.Button({
+            label: 'Simpan',
+            valign: Gtk.Align.CENTER,
+            css_classes: ['suggested-action'],
+        });
+        saveCurrentRow.add_suffix(saveCurrentBtn);
+        savedGroup.add(saveCurrentRow);
+
+        const applySavedEntry = (entry) => {
+            const patch = locationToConfigPatch(entry);
+            for (const [key, value] of Object.entries(patch)) {
+                if (typeof value === 'number') settings.set_double(key, value);
+                else settings.set_string(key, value);
+            }
+
+            // Sinkronkan kontrol tanpa memicu handler negara (yang bisa menimpa kota).
+            const methodIdx = calcMethods.findIndex(m => m.id === entry.calcMethod);
+            if (methodIdx !== -1 && methodIdx !== calcMethodRow.selected) {
+                suppressMethodSignal = true;
+                calcMethodRow.set_selected(methodIdx);
+                suppressMethodSignal = false;
+            }
+            if (entry.mode === 'city') {
+                const idx = countryPresets.findIndex(c => c.code === entry.country);
+                if (idx !== -1 && idx !== countryRow.selected) {
+                    suppressCountrySignal = true;
+                    countryRow.set_selected(idx);
+                    suppressCountrySignal = false;
+                }
+            }
+            const modeIdx = entry.mode === 'coords' ? 1 : 0;
+            if (locationModeRow.selected !== modeIdx) {
+                locationModeRow.set_selected(modeIdx);
+            }
+            if (entry.mode === 'coords') {
+                latRow.set_text(String(entry.lat));
+                lonRow.set_text(String(entry.lon));
+            }
+            customCityRow.set_text(entry.label);
+            currentCityRow.set_subtitle(formatLocationSubtitle());
+            updateVisibility();
+            renderSaved();
+        };
+
+        let savedRows = [];
+        const renderSaved = () => {
+            for (const row of savedRows) savedGroup.remove(row);
+            savedRows = [];
+            const list = readSaved();
+            if (!list.length) {
+                const empty = new Adw.ActionRow({
+                    title: 'Belum ada lokasi tersimpan',
+                    subtitle: 'Simpan lokasi aktif untuk mulai mengumpulkan daftar.',
+                });
+                savedGroup.add(empty);
+                savedRows.push(empty);
+                return;
+            }
+
+            const currentEntry = createLocation(readLocationConfig(), '', 'current', '');
+            for (const entry of list) {
+                const isCurrent = currentEntry ? sameLocation(entry, currentEntry) : false;
+                const detail = entry.mode === 'coords'
+                    ? `${entry.lat.toFixed(4)}, ${entry.lon.toFixed(4)}`
+                    : [entry.cityName, entry.countryName].filter(Boolean).join(', ');
+                const subtitle = [detail, entry.timezone].filter(Boolean).join(' • ');
+                const row = new Adw.ActionRow({
+                    title: `${isCurrent ? '● ' : ''}${entry.label}`,
+                    subtitle: subtitle || 'Lokasi tersimpan',
+                });
+
+                const useBtn = new Gtk.Button({
+                    label: isCurrent ? 'Aktif' : 'Pakai',
+                    valign: Gtk.Align.CENTER,
+                });
+                useBtn.set_sensitive(!isCurrent);
+                useBtn.connect('clicked', () => applySavedEntry(entry));
+
+                const deleteBtn = new Gtk.Button({
+                    icon_name: 'user-trash-symbolic',
+                    valign: Gtk.Align.CENTER,
+                    css_classes: ['flat'],
+                });
+                deleteBtn.connect('clicked', () => {
+                    writeSaved(readSaved().filter(item => item.id !== entry.id));
+                    renderSaved();
+                });
+
+                const actions = new Gtk.Box({
+                    orientation: Gtk.Orientation.HORIZONTAL,
+                    spacing: 6,
+                    valign: Gtk.Align.CENTER,
+                });
+                actions.append(useBtn);
+                actions.append(deleteBtn);
+                row.add_suffix(actions);
+                savedGroup.add(row);
+                savedRows.push(row);
+            }
+        };
+
+        saveCurrentBtn.connect('clicked', () => {
+            const list = readSaved();
+            const timezone = currentTimezone();
+            const candidate = createLocation(
+                readLocationConfig(),
+                '',
+                `loc-${Date.now().toString(36)}`,
+                timezone
+            );
+            if (!candidate) return;
+
+            const existingIdx = list.findIndex(item => sameLocation(item, candidate));
+            if (existingIdx !== -1) {
+                list[existingIdx] = {...candidate, id: list[existingIdx].id, timezone};
+            } else if (list.length >= MAX_SAVED_LOCATIONS) {
+                saveCurrentRow.set_subtitle('Batas lokasi tersimpan tercapai. Hapus salah satu dahulu.');
+                return;
+            } else {
+                list.push(candidate);
+            }
+            writeSaved(list);
+            saveCurrentRow.set_subtitle('Lokasi tersimpan. Pilih cepat dari panel.');
+            renderSaved();
+        });
+
+        renderSaved();
 
         // MyQuran city search using Soup 3.0
         const performSearch = () => {

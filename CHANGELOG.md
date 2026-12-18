@@ -27,6 +27,17 @@ versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 - Berkas suara adhan kustom dapat dipilih dari halaman Pengaturan
   (`adhan-file`) dan diuji langsung lewat tombol Tes.
 
+### Multi-lokasi
+
+- Simpan hingga 12 lokasi kota/koordinat di `saved-locations`; lokasi yang sama
+  diperbarui tanpa diduplikasi.
+- Submenu **Lokasi Tersimpan** di popover (mode Nusa dan klasik) untuk beralih
+  cepat, menyimpan lokasi aktif, dan membuka pengaturan lokasi.
+- Deteksi perubahan zona waktu: ekstensi mencocokkan zona waktu sistem dengan
+  lokasi tersimpan dan beralih otomatis (`auto-switch-timezone`, dapat dimatikan)
+  atau mengirim notifikasi bila tombol otomatis dimatikan.
+- Panel preferensi baru untuk menyimpan, memakai, dan menghapus lokasi tersimpan.
+
 ## [1.2.0] - 2026-12-18
 
 ### Ditambahkan

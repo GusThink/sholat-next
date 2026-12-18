@@ -109,6 +109,16 @@
       <summary>Longitude</summary>
       <description>Geographic longitude for coordinate-based prayer times and Qibla calculation.</description>
     </key>
+    <key name="saved-locations" type="s">
+      <default>'[]'</default>
+      <summary>Saved Locations</summary>
+      <description>JSON array of saved city or coordinate locations for quick switching.</description>
+    </key>
+    <key name="auto-switch-timezone" type="b">
+      <default>true</default>
+      <summary>Follow Timezone Changes</summary>
+      <description>Switch to a saved location when the system timezone changes to match it.</description>
+    </key>
     <key name="asr-school" type="i">
       <default>0</default>
       <summary>Asr Juristic School</summary>

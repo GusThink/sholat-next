@@ -24,11 +24,13 @@ Ekstensi GNOME Shell modern dan ringkas untuk menampilkan jadwal sholat, hitung 
    * Detail jadwal sholat harian untuk tanggal yang dipilih di kalender.
    * Penanda warna untuk Puasa Senin-Kamis, Ayyamul Bidh, dan Puasa Khusus (Ramadhan, Asyura, Arafah, dll).
 5. **Pengingat & Audio Chime Lembut:**
-   * Notifikasi desktop 10 menit sebelum dan tepat saat waktu sholat masuk disertai nada *chime* lembut bawaan (`assets/chime.wav`).
+   * Notifikasi desktop sebelum (dapat diatur 5–30 menit atau nonaktif) dan tepat saat waktu sholat masuk, disertai suara pengingat yang bisa diganti dengan berkas adhan kustom.
+   * Notifikasi dan suara otomatis ditahan saat GNOME dalam mode Jangan Ganggu, serta bisa ditunda sementara dari menu cepat.
 6. **Cuaca Lokal Otomatis:**
    * Menampilkan ringkasan suhu, kondisi cuaca, dan kelembapan daerah pengguna di kartu utama bersumber dari **BMKG** (untuk kota Indonesia) dengan fallback **Open-Meteo** (untuk luar negeri/koordinat).
 7. **Multi-Negara & Multi-Bahasa:**
    * Mendukung pencarian kota Indonesia (MyQuran API), kota internasional & koordinat Latitude/Longitude (Aladhan API + OpenStreetMap Nominatim), serta pilihan mazhab Ashar (Standar & Hanafi).
+   * **Lokasi tersimpan**: simpan beberapa kota/koordinat dan beralih cepat dari panel; ekstensi mendeteksi perubahan zona waktu dan dapat beralih otomatis ke lokasi yang cocok.
    * Tersedia dalam **Bahasa Indonesia**, **English (US)**, dan **العربية (RTL)** — direkomendasikan memasang font **Tajawal** untuk tampilan Arab terbaik.
 
 ---
@@ -89,6 +91,12 @@ Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyi
 - **Warna aksen** mengikuti warna aksen GNOME (mis. biru, ungu, hijau) untuk lingkaran progres, pill, dan kilau.
 - **Menu cepat** di bawah kartu: tunda pengingat, lompat ke kalender, atau buka pengaturan lokasi. Di mode klasik, ketiganya tersedia sebagai item menu.
 - **Notifikasi**: pengingat sebelum adzan bisa 5–30 menit (atau nonaktif), durasi tunda 5–60 menit, dan suara adhan kustom dapat dipilih serta diuji dari Pengaturan. Notifikasi dan suara otomatis ditahan saat mode Jangan Ganggu aktif.
+
+### Lokasi tersimpan
+
+- **Simpan beberapa lokasi** (kota atau koordinat) dari *Pengaturan → Lokasi Tersimpan*; daftar dibatasi 12 entri dan lokasi yang sama tidak diduplikasi.
+- **Pemilih cepat** muncul sebagai submenu *Lokasi Tersimpan* di popover (mode Nusa maupun klasik). Lokasi aktif ditandai `●`, dan submenu menyediakan *Simpan Lokasi Ini* serta *Kelola Lokasi…*.
+- **Deteksi zona waktu**: setiap lokasi menyimpan zona waktu saat disimpan. Bila zona waktu sistem berubah (misalnya saat bepergian), ekstensi beralih otomatis ke lokasi tersimpan yang cocok. Matikan *Ikuti Perubahan Zona Waktu* bila lebih suka diberi notifikasi saja.
 
 Ekstensi hanya menghubungi layanan API publik berikut untuk mengambil data jadwal sholat, kalender Hijriah, koordinat kiblat, dan cuaca lokal (tanpa pelacakan atau pengumpulan data pengguna):
 * `api.myquran.com`

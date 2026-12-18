@@ -16,7 +16,10 @@ extension/
 │   ├── time.js         # formatCountdownClock(), toMinutes(), adjustTime()
 │   ├── qibla.js        # calculateQibla(), calculateDistanceKm(), validasi koordinat
 │   ├── weather.js      # Pemetaan BMKG/Open-Meteo, pencocokan wilayah, ringkasan
-│   └── hijri.js        # Konversi Hijriah, penanda puasa, rentang bulan
+│   ├── hijri.js        # Konversi Hijriah, penanda puasa, rentang bulan
+│   ├── keynav.js       # Perpindahan tanggal kalender (termasuk RTL)
+│   ├── accent.js       # Palet aksen GNOME -> RGB/hex untuk ring dan pill
+│   └── locations.js    # Lokasi tersimpan, dedupe, patch config, zona waktu
 ├── schemas/            # Skema GSettings
 └── assets/             # chime.wav
 ```
@@ -70,6 +73,16 @@ pemanggilan internal dan tes lama tidak berubah.
     dikirim dan flag tidak ditulis, sehingga pengingat bisa muncul setelah DND mati.
     `adhan-file` dipakai `_playChime` bila berkasnya ada, dengan fallback ke
     `assets/chime.wav`.
+13. **Lokasi tersimpan** disimpan sebagai JSON di `saved-locations` dan dinormalisasi
+    oleh `lib/locations.js` (dedupe id, clamp koordinat, batas 12 entri).
+    `_saveCurrentLocation` memperbarui entri yang sama; `_applySavedLocation`
+    menulis patch `location-mode`/kota/koordinat sekaligus dengan guard
+    `_applyingLocation` agar handler GSettings tidak memicu rebuild berulang.
+14. **Deteksi zona waktu** memakai `Intl.DateTimeFormat().resolvedOptions().timeZone`
+    dan diperiksa maksimal sekali per menit di `_update`. Bila ada lokasi tersimpan
+    dengan zona waktu yang sama dan bukan lokasi aktif, `auto-switch-timezone`
+    menerapkannya lewat `GLib.idle_add`; bila dimatikan, pengguna diberi notifikasi
+    sekali per zona waktu. `timezone` disimpan per lokasi saat disimpan.
 
 ## Siklus hidup
 

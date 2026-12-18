@@ -26,6 +26,15 @@ import {
 import {getHijriForDate, getFastingInfo, getHijriMonthRangeString} from './lib/hijri.js';
 import {shiftCalendarDate, dateKey} from './lib/keynav.js';
 import {accentRgb} from './lib/accent.js';
+import {
+    MAX_SAVED_LOCATIONS,
+    normalizeLocations,
+    serializeLocations,
+    createLocation,
+    sameLocation,
+    locationToConfigPatch,
+    currentTimezone,
+} from './lib/locations.js';
 
 const CairoCtx = (typeof globalThis !== 'undefined' && globalThis.__sholatCairo) || Cairo;
 
@@ -89,6 +98,10 @@ class SholatNextButton extends PanelMenu.Button {
         this._lastPanelFontScale = null;
         this._lastPanelOpacity = null;
         this._snoozeUntilMs = 0;
+        this._applyingLocation = false;
+        this._lastTimezone = currentTimezone();
+        this._lastTimezoneNotice = null;
+        this._lastTimezoneCheckUs = 0;
 
         // Lingkaran progres di kiri panel (penanda kemajuan menuju sholat berikutnya).
         // Tanpa bullet: hitung mundur tampil sebagai jam penuh HH:MM:SS agar tidak terbaca sebagai jam.
@@ -299,6 +312,9 @@ class SholatNextButton extends PanelMenu.Button {
                 // Laju/interval timer berubah: hentikan dulu agar _applyPanelPill memulai ulang.
                 this._stopPanelPillLight();
             }
+            // Pergantian lokasi tersimpan menulis beberapa kunci sekaligus; tunda
+            // pembaruan sampai semuanya selesai agar tidak memicu rebuild berulang.
+            if (this._applyingLocation) return;
             this._update();
             this._buildMenu();
         });
@@ -1751,7 +1767,10 @@ class SholatNextButton extends PanelMenu.Button {
             }
         }
 
-        // 2. Ensure Hijri cache for Indonesia
+        // 2. Deteksi perubahan zona waktu (bepergian) dan tawarkan lokasi tersimpan.
+        this._checkTimezoneChange(config);
+
+        // 3. Ensure Hijri cache for Indonesia
         if (config.LOCATION_MODE !== 'coords' && (config.COUNTRY || 'ID') === 'ID') {
             const offset = config.KOREKSI_HIJRI || 0;
             const hijriCache = GLib.build_filenamev([this._getCacheBase(), 'hijri', `${ymd}-${offset}.json`]);
@@ -1760,10 +1779,10 @@ class SholatNextButton extends PanelMenu.Button {
             }
         }
 
-        // 3. Evaluate desktop notifications
+        // 4. Evaluate desktop notifications
         this._checkNotifications(info);
 
-        // 4. Sync timer cadence & update top panel widget
+        // 5. Sync timer cadence & update top panel widget
         // Sisa > 0 dan hitung mundur tampil -> debung 1 detik; selebihnya irama idle 10/30.
         const panelShowsCountdown = (config.PANEL_MODE || 'full') !== 'name-time';
         const desiredInterval = (diffSec > 0 && panelShowsCountdown)
@@ -1851,6 +1870,8 @@ class SholatNextButton extends PanelMenu.Button {
                 LOCATION_MODE: 'city',
                 LATITUDE: 0.0,
                 LONGITUDE: 0.0,
+                SAVED_LOCATIONS: '[]',
+                AUTO_SWITCH_TIMEZONE: true,
                 ASR_SCHOOL: 0,
                 KOREKSI_HIJRI: 0,
                 KOREKSI_SUBUH: 0,
@@ -1890,6 +1911,8 @@ class SholatNextButton extends PanelMenu.Button {
             LOCATION_MODE: s.get_string('location-mode'),
             LATITUDE: s.get_double('latitude'),
             LONGITUDE: s.get_double('longitude'),
+            SAVED_LOCATIONS: s.get_string('saved-locations'),
+            AUTO_SWITCH_TIMEZONE: s.get_boolean('auto-switch-timezone'),
             ASR_SCHOOL: s.get_int('asr-school'),
             KOREKSI_HIJRI: s.get_int('koreksi-hijri'),
             KOREKSI_SUBUH: s.get_int('koreksi-subuh'),
@@ -4012,6 +4035,178 @@ class SholatNextButton extends PanelMenu.Button {
         return this._snoozeUntilMs > Date.now();
     }
 
+    // ---- Lokasi tersimpan ----
+    _getSavedLocations(config = this._readConfigFile()) {
+        return normalizeLocations(config?.SAVED_LOCATIONS);
+    }
+
+    // Simpan lokasi aktif. Lokasi yang sama diperbarui (bukan diduplikasi) dan
+    // zona waktu ikut disegarkan agar deteksi perjalanan tetap akurat.
+    _saveCurrentLocation(config = this._readConfigFile()) {
+        if (!this._settings) return null;
+        const list = this._getSavedLocations(config);
+        const timezone = currentTimezone();
+        const candidate = createLocation(config, '', `loc-${Date.now().toString(36)}`, timezone);
+        if (!candidate) return null;
+
+        const existingIdx = list.findIndex(entry => sameLocation(entry, candidate));
+        let entry = null;
+        let updated = false;
+        if (existingIdx !== -1) {
+            entry = {...candidate, id: list[existingIdx].id, timezone: timezone || list[existingIdx].timezone};
+            list[existingIdx] = entry;
+            updated = true;
+        } else if (list.length >= MAX_SAVED_LOCATIONS) {
+            return {entry: null, updated: false, full: true};
+        } else {
+            entry = candidate;
+            list.push(entry);
+        }
+        this._settings.set_string('saved-locations', serializeLocations(list));
+        return {entry, updated, full: false};
+    }
+
+    _applySavedLocation(location) {
+        if (!location || !this._settings) return false;
+        const patch = locationToConfigPatch(location);
+        this._applyingLocation = true;
+        try {
+            for (const [key, value] of Object.entries(patch)) {
+                if (typeof value === 'number') this._settings.set_double(key, value);
+                else this._settings.set_string(key, value);
+            }
+        } finally {
+            this._applyingLocation = false;
+        }
+        this._configCache = null;
+        this._lastPanelRgb = null;
+        this._lastRingForegroundKey = null;
+        this._panelLayoutKey = null;
+        this._update();
+        this._buildMenu();
+        return true;
+    }
+
+    _notifyLocation(title, body) {
+        if (this._isDndActive()) return;
+        Main.notify(title, body);
+    }
+
+    _switchSavedLocation(entry) {
+        const config = this._readConfigFile();
+        if (!this._applySavedLocation(entry)) return;
+        const loc = getLocale(config);
+        this._notifyLocation(loc.locationSwitchedTitle, loc.locationSwitchedBody(entry.label));
+        if (this.menu?.isOpen) this.menu.close();
+    }
+
+    _saveCurrentLocationAndNotify(config = this._readConfigFile()) {
+        const loc = getLocale(config);
+        const result = this._saveCurrentLocation(config);
+        if (!result) return null;
+        if (result.full) {
+            this._notifyLocation(loc.savedLocations, loc.locationFullBody);
+        } else if (result.entry) {
+            this._notifyLocation(
+                loc.locationSavedTitle,
+                result.updated
+                    ? loc.locationUpdatedBody(result.entry.label)
+                    : loc.locationSavedBody(result.entry.label)
+            );
+        }
+        this._buildMenu();
+        return result;
+    }
+
+    // Deteksi perjalanan: zona waktu sistem berubah dan ada lokasi tersimpan yang
+    // cocok. Pemeriksaan dibatasi sekali per menit agar tidak membebani tiap tick.
+    _checkTimezoneChange(config = this._readConfigFile()) {
+        const nowUs = GLib.get_monotonic_time();
+        if (nowUs - (this._lastTimezoneCheckUs || 0) < 60 * 1000000) return null;
+        this._lastTimezoneCheckUs = nowUs;
+
+        const timezone = currentTimezone();
+        if (!timezone) return null;
+        if (!this._lastTimezone) {
+            this._lastTimezone = timezone;
+            return null;
+        }
+        if (timezone === this._lastTimezone) return null;
+        this._lastTimezone = timezone;
+        return this._handleTimezoneChange(timezone, config);
+    }
+
+    _handleTimezoneChange(timezone, config) {
+        const loc = getLocale(config);
+        const list = this._getSavedLocations(config);
+        const matches = list.filter(entry => entry.timezone === timezone);
+        const currentEntry = createLocation(config, '', 'current', timezone);
+        const candidates = currentEntry
+            ? matches.filter(entry => !sameLocation(entry, currentEntry))
+            : matches;
+
+        // Tidak ada kandidat: beri tahu perubahan zona waktu sekali per zona.
+        // Lebih dari satu kandidat: jangan menebak, biarkan pengguna memilih.
+        if (candidates.length !== 1) {
+            if (matches.length === 0 && this._lastTimezoneNotice !== timezone) {
+                this._lastTimezoneNotice = timezone;
+                this._notifyLocation(loc.timezoneChangedTitle, loc.timezoneUnknownBody(timezone));
+            }
+            return null;
+        }
+
+        const match = candidates[0];
+        if (config.AUTO_SWITCH_TIMEZONE) {
+            // Ditunda ke idle: pergantian lokasi memicu rebuild yang tidak boleh
+            // bersarang di dalam _update yang sedang berjalan.
+            GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                if (!this._isDestroyed) {
+                    this._applySavedLocation(match);
+                    this._notifyLocation(loc.locationSwitchedTitle, loc.locationSwitchedBody(match.label));
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        } else if (this._lastTimezoneNotice !== timezone) {
+            this._lastTimezoneNotice = timezone;
+            this._notifyLocation(loc.timezoneChangedTitle, loc.timezoneChangedBody(match.label, timezone));
+        }
+        return match;
+    }
+
+    // Submenu lokasi tersimpan: pilih cepat, simpan lokasi aktif, atau buka pengaturan.
+    _appendLocationSwitcher(config, loc, force = false) {
+        const saved = this._getSavedLocations(config);
+        if (!saved.length && !force) return null;
+
+        const submenu = new PopupMenu.PopupSubMenuMenuItem(loc.savedLocations);
+        this._setA11yName(submenu, loc.savedLocations);
+
+        const currentEntry = createLocation(config, '', 'current', '');
+        for (const entry of saved) {
+            const isCurrent = currentEntry ? sameLocation(entry, currentEntry) : false;
+            const item = new PopupMenu.PopupMenuItem(`${isCurrent ? '● ' : ''}${entry.label}`);
+            if (isCurrent) item.setSensitive(false);
+            item.connect('activate', () => this._switchSavedLocation(entry));
+            submenu.menu.addMenuItem(item);
+        }
+
+        if (saved.length) submenu.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        const saveItem = new PopupMenu.PopupMenuItem(loc.saveCurrentLocation);
+        saveItem.connect('activate', () => this._saveCurrentLocationAndNotify(config));
+        submenu.menu.addMenuItem(saveItem);
+
+        const manageItem = new PopupMenu.PopupMenuItem(loc.manageLocations);
+        manageItem.connect('activate', () => {
+            this.menu.close();
+            this._openSettings();
+        });
+        submenu.menu.addMenuItem(manageItem);
+
+        this._section.addMenuItem(submenu);
+        return submenu;
+    }
+
     // Tunda/aktifkan kembali pengingat. Disimpan di memori; setelah GNOME Shell
     // dimulai ulang pengingat otomatis aktif kembali (default aman).
     _toggleSnooze(minutes = 30) {
@@ -5125,6 +5320,9 @@ class SholatNextButton extends PanelMenu.Button {
             cardItem.add_child(carouselContainer);
             this._section.addMenuItem(cardItem);
 
+            // Pemilih lokasi cepat di bawah kartu (hanya bila ada lokasi tersimpan).
+            this._appendLocationSwitcher(config, loc);
+
             // Submenu "Opsi Lainnya" removed completely:
             // Settings is now accessible directly via the Gear icon in the cards!
 
@@ -5241,12 +5439,7 @@ class SholatNextButton extends PanelMenu.Button {
             });
             this._section.addMenuItem(quickCalendarItem);
 
-            const quickLocationItem = new PopupMenu.PopupMenuItem(loc.quickLocation);
-            quickLocationItem.connect('activate', () => {
-                this.menu.close();
-                this._openSettings();
-            });
-            this._section.addMenuItem(quickLocationItem);
+            this._appendLocationSwitcher(config, loc, true);
 
             this._section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 

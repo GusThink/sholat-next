@@ -153,6 +153,80 @@ function load(files, exports) {
     assert.equal(accentRgb('red')[0], 0xe6);
 }
 
+// ---------- lib/locations.js ----------
+{
+    const {
+        MAX_SAVED_LOCATIONS, normalizeLocations, serializeLocations, createLocation,
+        sameLocation, findLocationByTimezone, locationToConfigPatch, currentTimezone,
+    } = load('locations.js', [
+        'MAX_SAVED_LOCATIONS', 'normalizeLocations', 'serializeLocations', 'createLocation',
+        'sameLocation', 'findLocationByTimezone', 'locationToConfigPatch', 'currentTimezone',
+    ]);
+
+    // JSON rusak atau bukan array tidak boleh melempar.
+    assert.equal(normalizeLocations('bukan json').length, 0);
+    assert.equal(normalizeLocations(null).length, 0);
+    assert.equal(normalizeLocations({}).length, 0);
+
+    const raw = [
+        {
+            id: 'a', label: 'Jakarta', mode: 'city', cityId: '0606', cityName: 'Jakarta',
+            country: 'ID', countryName: 'Indonesia', timezone: 'Asia/Jakarta', lat: 'x', lon: 200,
+        },
+        { id: 'a', label: 'Duplikat' },
+        {
+            id: 'b', label: 'Rumah', mode: 'coords', lat: -6.2, lon: 106.8,
+            timezone: 'Asia/Jakarta',
+        },
+    ];
+    const list = normalizeLocations(raw);
+    assert.equal(list.length, 2, 'id duplikat dibuang');
+    assert.equal(list[0].lat, 0, 'lat tidak valid kembali ke 0');
+    assert.equal(list[0].lon, 180, 'lon di-clamp ke batas');
+    assert.equal(list[1].label, 'Rumah');
+    assert.equal(list[1].mode, 'coords');
+
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `l${i}`, label: `L${i}` }));
+    assert.equal(normalizeLocations(many).length, MAX_SAVED_LOCATIONS);
+
+    const cfg = {
+        LOCATION_MODE: 'city', CITY_ID: '0606', CITY_NAME: 'KAB. SAROLANGUN',
+        COUNTRY: 'ID', COUNTRY_NAME: 'Indonesia', CALC_METHOD: 20,
+    };
+    const entry = createLocation(cfg, '', 'x1', 'Asia/Jakarta');
+    assert.equal(entry.label, 'KAB. SAROLANGUN');
+    assert.equal(entry.timezone, 'Asia/Jakarta');
+    assert.equal(entry.calcMethod, 20);
+    assert.equal(sameLocation(entry, createLocation(cfg, '', 'x2', '')), true);
+    assert.equal(sameLocation(entry, {
+        mode: 'city', cityId: '0606', cityName: 'Lain', country: 'ID',
+    }), false);
+
+    const coords = createLocation({
+        LOCATION_MODE: 'coords', LATITUDE: -6.2, LONGITUDE: 106.8, CITY_NAME: 'Rumah',
+        CALC_METHOD: 3,
+    }, '', 'x3', 'Asia/Jakarta');
+    assert.equal(coords.mode, 'coords');
+    const coordPatch = locationToConfigPatch(coords);
+    assert.equal(coordPatch['location-mode'], 'coords');
+    assert.equal(coordPatch['calc-method'], 3);
+    assert.equal(coordPatch.latitude, -6.2);
+    assert.equal(coordPatch.longitude, 106.8);
+
+    const cityPatch = locationToConfigPatch(entry);
+    assert.equal(cityPatch['location-mode'], 'city');
+    assert.equal(cityPatch['city-id'], '0606');
+    assert.equal(cityPatch['calc-method'], 20);
+    assert.equal(cityPatch['country-name'], 'Indonesia');
+
+    assert.equal(findLocationByTimezone(list, 'Asia/Jakarta').id, 'a');
+    assert.equal(findLocationByTimezone(list, 'Asia/Jakarta', 'a').id, 'b');
+    assert.equal(findLocationByTimezone(list, 'Asia/Jakarta', 'b').id, 'a');
+    assert.equal(findLocationByTimezone(list, 'Europe/London'), null);
+    assert.equal(serializeLocations(list), JSON.stringify(list));
+    assert.equal(typeof currentTimezone(), 'string');
+}
+
 // ---------- lib/hijri.js + lib/i18n.js ----------
 {
     const { getLocale, I18N, DAY_NAMES } = load('i18n.js', ['I18N', 'DAY_NAMES', 'getLocale']);
@@ -175,6 +249,11 @@ function load(files, exports) {
         assert.ok(locale.quickSnooze(30).includes('30'));
         assert.ok(locale.quickCalendar.length > 0);
         assert.ok(locale.quickLocation.length > 0);
+        assert.ok(locale.savedLocations.length > 0);
+        assert.ok(locale.saveCurrentLocation.length > 0);
+        assert.ok(locale.locationSwitchedBody('Rumah').includes('Rumah'));
+        assert.ok(locale.timezoneChangedBody('Rumah', 'Asia/Jakarta').includes('Asia/Jakarta'));
+        assert.ok(locale.timezoneUnknownBody('Europe/London').includes('Europe/London'));
         assert.ok(locale.notif.preBody('Subuh', '04:35', 15).includes('15'));
         assert.ok(locale.snoozeBody(30).includes('30'));
     }
@@ -206,4 +285,4 @@ function load(files, exports) {
     assert.equal(getHijriMonthRangeString(2026, 12, 0, customLoc), 'M6 - M7 1448 AH');
 }
 
-console.log('OK: modul lib waktu, kiblat, cuaca, i18n, dan Hijriah.');
+console.log('OK: modul lib waktu, kiblat, cuaca, i18n, Hijriah, aksen, dan lokasi.');

@@ -79,6 +79,7 @@ const Button = vm.runInNewContext(
             PRIORITY_DEFAULT: 0,
             SOURCE_CONTINUE: true,
             SOURCE_REMOVE: false,
+            idle_add: (prio, cb) => cb(),
             timeout_add: (prio, ms, cb) => {
                 const id = nextTimerId++;
                 timerSources.set(id, {
@@ -732,6 +733,163 @@ assert.equal(notifications.length, 1);
     tb._playChime();
     assert.equal(soundPlays.length, 1);
     assert.equal(soundPlays[0].theme, 'complete');
+}
+
+// Lokasi tersimpan: simpan aktif tanpa duplikasi, terapkan patch, dan hormati batas.
+{
+    const writes = [];
+    const tb = Object.create(Button.prototype);
+    tb._settings = {
+        set_string: (key, value) => writes.push({key, value}),
+        set_double: (key, value) => writes.push({key, value}),
+    };
+    tb._isDestroyed = false;
+    tb._update = () => {};
+    tb._buildMenu = () => {};
+    tb._applyingLocation = false;
+
+    const config = {
+        LOCATION_MODE: 'city', CITY_ID: '0606', CITY_NAME: 'KAB. SAROLANGUN',
+        COUNTRY: 'ID', COUNTRY_NAME: 'Indonesia', SAVED_LOCATIONS: '[]',
+    };
+    const first = tb._saveCurrentLocation(config);
+    assert.equal(first.updated, false);
+    assert.equal(first.full, false);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].key, 'saved-locations');
+    const savedList = JSON.parse(writes[0].value);
+    assert.equal(savedList.length, 1);
+    assert.equal(savedList[0].label, 'KAB. SAROLANGUN');
+    assert.ok(savedList[0].timezone.length > 0);
+
+    // Simpan lagi: lokasi yang sama diperbarui, bukan diduplikasi.
+    config.SAVED_LOCATIONS = writes[0].value;
+    const second = tb._saveCurrentLocation(config);
+    assert.equal(second.updated, true);
+    assert.equal(JSON.parse(writes[1].value).length, 1);
+
+    // Batas tercapai: tidak menulis daftar baru.
+    const fullConfig = {
+        ...config,
+        SAVED_LOCATIONS: JSON.stringify(Array.from({ length: 12 }, (_, i) => ({
+            id: `x${i}`, label: `X${i}`, mode: 'coords', lat: i, lon: i,
+        }))),
+    };
+    const full = tb._saveCurrentLocation(fullConfig);
+    assert.equal(full.full, true);
+    assert.equal(writes.length, 2);
+}
+
+// Menerapkan lokasi tersimpan menulis semua kunci patch lalu memperbarui sekali.
+{
+    const writes = [];
+    const tb = Object.create(Button.prototype);
+    tb._settings = {
+        set_string: (key, value) => writes.push([key, value]),
+        set_double: (key, value) => writes.push([key, value]),
+    };
+    tb._isDestroyed = false;
+    tb._configCache = {};
+    tb.updated = 0;
+    tb.built = 0;
+    tb._update = () => { tb.updated++; };
+    tb._buildMenu = () => { tb.built++; };
+
+    assert.equal(tb._applySavedLocation({
+        id: 'rumah', label: 'Rumah', mode: 'coords', lat: -6.2, lon: 106.8,
+    }), true);
+    const patch = Object.fromEntries(writes);
+    assert.equal(patch['location-mode'], 'coords');
+    assert.equal(patch.latitude, -6.2);
+    assert.equal(patch.longitude, 106.8);
+    assert.equal(tb.updated, 1);
+    assert.equal(tb.built, 1);
+    assert.equal(tb._configCache, null);
+    assert.equal(tb._applyingLocation, false);
+}
+
+// Perubahan zona waktu: cocokkan lokasi tersimpan, beri tahu, atau beralih otomatis.
+{
+    const london = {
+        id: 'london', label: 'London', mode: 'city', cityId: '', cityName: 'London',
+        country: 'GB', countryName: 'United Kingdom', timezone: 'Europe/London',
+    };
+    const config = {
+        LOCATION_MODE: 'city', CITY_ID: '0606', CITY_NAME: 'Jakarta',
+        COUNTRY: 'ID', COUNTRY_NAME: 'Indonesia',
+        SAVED_LOCATIONS: JSON.stringify([london]),
+        AUTO_SWITCH_TIMEZONE: false,
+    };
+
+    const tb = Object.create(Button.prototype);
+    tb._isDestroyed = false;
+    tb._notifSettings = null;
+    tb._lastTimezoneNotice = null;
+    tb.applied = 0;
+    tb._applySavedLocation = () => { tb.applied++; return true; };
+
+    notifications.length = 0;
+    const match = tb._handleTimezoneChange('Europe/London', config);
+    assert.equal(match.id, 'london');
+    assert.equal(tb.applied, 0, 'auto-switch mati: lokasi tidak diganti');
+    assert.equal(notifications.length, 1);
+    assert.ok(notifications[0].includes('Europe/London'));
+
+    // Peringatan yang sama tidak diulang untuk zona waktu yang sama.
+    tb._handleTimezoneChange('Europe/London', config);
+    assert.equal(notifications.length, 1);
+
+    // Zona waktu baru tanpa lokasi tersimpan yang cocok: tetap beri tahu sekali.
+    tb._lastTimezoneNotice = null;
+    notifications.length = 0;
+    assert.equal(tb._handleTimezoneChange('America/New_York', config), null);
+    assert.equal(notifications.length, 1);
+    assert.ok(notifications[0].includes('America/New_York'));
+    tb._handleTimezoneChange('America/New_York', config);
+    assert.equal(notifications.length, 1);
+
+    // Zona waktu cocok dengan lokasi yang sedang aktif: tidak ada aksi.
+    tb._lastTimezoneNotice = null;
+    notifications.length = 0;
+    const activeConfig = {
+        ...config,
+        SAVED_LOCATIONS: JSON.stringify([{
+            ...london, id: 'jkt', label: 'Jakarta', cityId: '0606',
+            cityName: 'Jakarta', country: 'ID', timezone: 'Asia/Jakarta',
+        }]),
+    };
+    assert.equal(tb._handleTimezoneChange('Asia/Jakarta', activeConfig), null);
+    assert.equal(notifications.length, 0);
+
+    // Auto-switch aktif: lokasi diterapkan lewat idle dan pengguna diberi tahu.
+    const auto = Object.create(Button.prototype);
+    auto._isDestroyed = false;
+    auto._notifSettings = null;
+    auto.applied = [];
+    auto._applySavedLocation = entry => { auto.applied.push(entry); return true; };
+    notifications.length = 0;
+    const autoMatch = auto._handleTimezoneChange('Europe/London', {
+        ...config, AUTO_SWITCH_TIMEZONE: true,
+    });
+    assert.equal(autoMatch.id, 'london');
+    assert.equal(auto.applied.length, 1);
+    assert.equal(auto.applied[0].id, 'london');
+    assert.equal(notifications.length, 1);
+
+    // Dua kandidat dalam zona waktu yang sama: jangan menebak lokasi.
+    auto.applied = [];
+    notifications.length = 0;
+    const ambiguous = {
+        ...config,
+        AUTO_SWITCH_TIMEZONE: true,
+        SAVED_LOCATIONS: JSON.stringify([
+            london,
+            {...london, id: 'london2', label: 'London 2'},
+        ]),
+    };
+    assert.equal(auto._handleTimezoneChange('Europe/London', ambiguous), null);
+    assert.equal(auto.applied.length, 0);
+    assert.equal(notifications.length, 0);
 }
 
 // Cache config di memori: panggilan berulang tidak membaca GSettings; invalidasi membaca ulang.
