@@ -1313,7 +1313,7 @@ export default class SholatNextPreferences extends ExtensionPreferences {
         // ==========================================
         const exportGroup = new Adw.PreferencesGroup({
             title: 'Kalender & Ekspor (.ics)',
-            description: 'Ekspor jadwal sholat dan hari penting Islam (Idul Fitri, Idul Adha, Tarawih) ke berkas .ics, atau sinkronkan langsung ke GNOME Calendar. Event sholat ditulis sebagai penanda waktu tanpa durasi.',
+            description: 'Ekspor jadwal sholat dan hari penting Islam (Idul Fitri, Idul Adha, Tarawih) ke berkas .ics, atau sinkronkan langsung ke GNOME Calendar. Event sholat ditulis all-day dengan jam di judul agar GNOME Calendar tidak menampilkan rentang waktu.',
         });
         page.add(exportGroup);
 

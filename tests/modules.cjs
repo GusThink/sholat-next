@@ -407,26 +407,27 @@ function load(files, exports) {
     assert.ok(ics.endsWith('END:VCALENDAR\r\n'));
     assert.ok(ics.includes('X-WR-TIMEZONE:Asia/Jakarta'));
     assert.ok(ics.includes('UID:2026-12-31-subuh@sholat-next'));
-    assert.ok(ics.includes('DTSTART:20261231T043500'));
-    assert.ok(ics.includes('SUMMARY:Subuh'));
-    assert.ok(ics.includes('SUMMARY:Jumat'), 'Jumat memakai label Jumat');
+    assert.ok(ics.includes('SUMMARY:Subuh · 04:35'));
+    assert.ok(ics.includes('SUMMARY:Jumat · 12:08'), 'Jumat memakai label Jumat');
     assert.ok(ics.includes('DESCRIPTION:Imsak: 04:25'));
     assert.ok(ics.includes('LOCATION:Jakarta'));
     assert.ok(ics.includes('UID:2026-12-31-event-tarawih@sholat-next'));
     assert.ok(ics.includes('DTSTART;VALUE=DATE:20261231'));
     assert.ok(ics.includes('DTEND;VALUE=DATE:20270101'));
     assert.ok(ics.includes('SUMMARY:Tarawih'));
-    // Event sholat harus zero-duration: tanpa DURATION/DTEND agar tidak tampil
-    // sebagai strip rentang waktu di GNOME Calendar.
+    // Event sholat ditulis all-day dengan jam di judul: GNOME Calendar tetap
+    // menampilkan "mulai – selesai" untuk event ber-tanggal-waktu (zero-duration
+    // pun tampil "04:51 – 04:51"), jadi tidak boleh ada DTSTART ber-jam.
     assert.ok(!ics.includes('DURATION:'), 'event sholat tidak boleh punya DURATION');
+    assert.ok(!/DTSTART:\d{8}T\d{6}/.test(ics), 'tidak ada event sholat ber-jam');
     const veventBlocks = ics.split('BEGIN:VEVENT').slice(1).map(block => block.split('END:VEVENT')[0]);
     assert.equal(veventBlocks.length, 6);
     for (const block of veventBlocks.slice(0, 5)) {
-        assert.ok(block.includes('DTSTART:'), 'event sholat punya DTSTART');
-        assert.ok(!block.includes('DTEND'), 'event sholat tidak punya DTEND');
-        assert.ok(!block.includes('DURATION'), 'event sholat tidak punya DURATION');
+        assert.ok(block.includes('DTSTART;VALUE=DATE:20261231'), 'event sholat all-day satu hari');
+        assert.ok(block.includes('DTEND;VALUE=DATE:20270101'), 'event sholat berakhir hari berikutnya');
+        assert.ok(!block.includes('T043500') && !block.includes('T120800'), 'jam tidak di DTSTART');
     }
-    assert.ok(veventBlocks[5].includes('DTEND;VALUE=DATE:20270101'), 'event all-day tetap punya DTEND');
+    assert.ok(veventBlocks[5].includes('SUMMARY:Tarawih'));
     for (const line of ics.split('\r\n')) {
         assert.ok(Buffer.byteLength(line, 'utf8') <= 75, `baris ICS terlalu panjang: ${line}`);
     }
@@ -448,12 +449,18 @@ function load(files, exports) {
     assert.equal(events.length, 6);
     assert.equal(events[0].uid, '2026-12-31-subuh@sholat-next');
     assert.equal(events[0].duration, undefined);
+    assert.equal(events[0].allDay, true);
+    assert.equal(events[0].summary, 'Subuh · 04:35');
+    assert.equal(events[0].start, '2026-12-31');
+    assert.equal(events[0].end, '2027-01-01');
     assert.equal(events[5].allDay, true);
     const vevents = buildMonthVevents(eventOptions);
     assert.equal(vevents.length, 6);
     assert.ok(vevents[0].startsWith('BEGIN:VEVENT\r\n'));
     assert.ok(vevents[0].endsWith('END:VEVENT'));
     assert.ok(formatVevent(events[0]).includes('UID:2026-12-31-subuh@sholat-next'));
+    assert.ok(formatVevent(events[0]).includes('DTSTART;VALUE=DATE:20261231'));
+    assert.ok(formatVevent(events[0]).includes('SUMMARY:Subuh · 04:35'));
     assert.ok(!formatVevent(events[0]).includes('DURATION'));
 
     const empty = buildMonthIcs({ days: [] });

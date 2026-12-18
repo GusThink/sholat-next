@@ -4,6 +4,18 @@ Semua perubahan penting pada proyek ini didokumentasikan di sini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.3.1] - 2026-12-19
+
+### Diperbaiki
+
+- **Tampilan jadwal sholat di GNOME Calendar**: event sholat kini ditulis
+  sebagai all-day satu hari dengan jam di judul (mis. `Subuh · 04:51`,
+  keterangan Imsak tetap di deskripsi), karena GNOME Calendar 51 selalu
+  menampilkan rentang "mulai – selesai" untuk event ber-tanggal-waktu termasuk
+  zero-duration (`04:51 – 04:51`) dan dialog impor menampilkan Starts/Ends yang
+  sama. Ekspor `.ics` dan sinkronisasi ECal sama-sama memakai format baru;
+  sinkronisasi menimpa event `@sholat-next` lama dengan UID yang sama.
+
 ## [1.3.0] - 2026-12-19
 
 ### Ditambahkan

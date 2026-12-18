@@ -73,10 +73,6 @@ export function isValidTime(value) {
     return typeof value === 'string' && /^\d{2}:\d{2}$/.test(value);
 }
 
-function localDateTime(ymd, time) {
-    return `${compactDate(ymd)}T${time.replace(':', '')}00`;
-}
-
 function eventBlock({ uid, dtstamp, start, duration = null, end = null, summary, description = '', location = '', allDay = false }) {
     const lines = [
         'BEGIN:VEVENT',
@@ -126,16 +122,20 @@ export function buildMonthEvents({
             const description = key === 'subuh' && imsak
                 ? `${names.imsak}: ${imsak}`
                 : '';
-            const summary = key === 'dzuhur' && day.dzuhurLabel
+            const label = key === 'dzuhur' && day.dzuhurLabel
                 ? day.dzuhurLabel
                 : (names[key] || key);
-            // Event sholat sengaja zero-duration (DTSTART tanpa DURATION/DTEND)
-            // agar GNOME Calendar menampilkannya sebagai penanda waktu, bukan strip rentang.
+            // GNOME Calendar selalu menampilkan "mulai – selesai" untuk event
+            // ber-tanggal-waktu, termasuk zero-duration (jadi tampil "04:51 – 04:51").
+            // Karena itu sholat ditulis sebagai event all-day satu hari dengan jam
+            // di judul agar tidak ada rentang waktu yang sama.
             events.push({
                 uid: `${day.date}-${key}@sholat-next`,
                 dtstamp,
-                start: localDateTime(day.date, day[key]),
-                summary,
+                start: day.date,
+                end: nextDateYmd(day.date),
+                allDay: true,
+                summary: `${label} · ${day[key]}`,
                 description,
                 location: cityName,
             });

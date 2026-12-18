@@ -115,9 +115,11 @@ pemanggilan internal dan tes lama tidak berubah.
     peristiwa) dan label aksesibel ikut menyebut keduanya.
 18. **Ekspor .ics**: `lib/schedule.js` menyeragamkan parser MyQuran/Aladhan dan
     `lib/ics.js` membangun VEVENT sholat (Subuh berisi keterangan Imsak, Jumat
-    memakai label Jumat) sebagai event zero-duration (DTSTART tanpa
-    DURATION/DTEND agar tidak tampil sebagai strip rentang di GNOME Calendar)
-    serta all-day event Idul Fitri/Adha/Tarawih dengan folding 75 oktet.
+    memakai label Jumat) sebagai event all-day satu hari dengan jam di judul
+    (`Subuh · 04:35`) karena GNOME Calendar selalu menampilkan rentang
+    "mulai – selesai" untuk event ber-tanggal-waktu, termasuk zero-duration
+    (`04:51 – 04:51`). Event Idul Fitri/Adha/Tarawih juga all-day, dengan
+    folding 75 oktet.
     `buildMonthEvents`/`buildMonthVevents` dipakai bersama oleh ekspor berkas dan
     sinkronisasi ECal. Halaman preferensi menyediakan pilihan bulan/tahun,
     ekspor via `Gtk.FileDialog`, dan tombol buka di aplikasi kalender default
