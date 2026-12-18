@@ -4016,12 +4016,13 @@ class SholatNextButton extends PanelMenu.Button {
     // dimulai ulang pengingat otomatis aktif kembali (default aman).
     _toggleSnooze(minutes = 30) {
         const loc = getLocale(this._readConfigFile());
+        const dnd = this._isDndActive();
         if (this._isSnoozed()) {
             this._snoozeUntilMs = 0;
-            Main.notify(loc.snoozeCancelTitle, loc.snoozeCancelBody);
+            if (!dnd) Main.notify(loc.snoozeCancelTitle, loc.snoozeCancelBody);
         } else {
             this._snoozeUntilMs = Date.now() + minutes * 60000;
-            Main.notify(loc.snoozeTitle, loc.snoozeBody(minutes));
+            if (!dnd) Main.notify(loc.snoozeTitle, loc.snoozeBody(minutes));
         }
     }
 
