@@ -131,14 +131,15 @@ export default class SholatNextPreferences extends ExtensionPreferences {
             active: settings.get_boolean('panel-date-rotation'),
         });
 
-        const panelModeValues = ['full', 'name-time', 'ring-countdown'];
+        const panelModeValues = ['full', 'name-time', 'name-time-30', 'ring-countdown'];
         const panelModeRow = new Adw.ComboRow({
             title: 'Mode Panel Atas',
-            subtitle: 'Pilih isi widget panel: lengkap, nama sholat + jam, atau lingkaran + hitung mundur.',
+            subtitle: 'Pilih isi widget panel: lengkap, nama sholat + jam, nama + jam dengan hitung mundur 30 menit terakhir, atau lingkaran + hitung mundur.',
             model: new Gtk.StringList({
                 strings: [
                     'Lengkap (lingkaran + nama + jam + hitung mundur)',
                     'Ringkas: nama sholat + jam',
+                    'Ringkas: nama + jam, hitung mundur <30 menit',
                     'Ringkas: lingkaran + hitung mundur',
                 ],
             }),

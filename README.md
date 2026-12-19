@@ -77,7 +77,7 @@ riwayat perubahan ada di [CHANGELOG.md](CHANGELOG.md). Pipeline CI
 
 Klik ikon **Gear (⚙️)** langsung di sudut kanan atas kartu jadwal sholat, kalender, atau kompas kiblat untuk mengatur lokasi, koordinat, metode hisab, mazhab, bahasa, tema, koreksi waktu, dan suara *chime*.
 
-Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyikan detik di panel (`HH:MM`), mematikan animasi kilau pill, dan memilih laju kilau 24 fps atau 30 fps. Mode panel atas dapat diringkas menjadi **nama sholat + jam** atau **lingkaran progres + hitung mundur**.
+Untuk perangkat hemat daya, halaman Pengaturan juga menyediakan opsi menyembunyikan detik di panel (`HH:MM`), mematikan animasi kilau pill, dan memilih laju kilau 24 fps atau 30 fps. Mode panel atas dapat diringkas menjadi **nama sholat + jam**, **nama + jam dengan hitung mundur hanya pada 30 menit terakhir**, atau **lingkaran progres + hitung mundur**.
 
 ### Aksesibilitas
 

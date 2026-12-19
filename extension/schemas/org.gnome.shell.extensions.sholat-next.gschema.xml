@@ -49,7 +49,7 @@
     <key name="panel-mode" type="s">
       <default>'full'</default>
       <summary>Top Panel Layout</summary>
-      <description>Panel layout: full (ring, prayer name, time, countdown), name-time (prayer name and time), or ring-countdown (progress ring and countdown).</description>
+      <description>Panel layout: full (ring, prayer name, time, countdown), name-time (prayer name and time), name-time-30 (prayer name and time, countdown only in the last 30 minutes), or ring-countdown (progress ring and countdown).</description>
     </key>
     <key name="panel-show-seconds" type="b">
       <default>true</default>

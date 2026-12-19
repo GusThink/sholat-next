@@ -4,6 +4,17 @@ Semua perubahan penting pada proyek ini didokumentasikan di sini.
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 versi mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.3.2] - 2026-12-19
+
+### Ditambahkan
+
+- Mode panel `name-time-30`: nama sholat + jam saja, dengan badge hitung mundur
+  yang baru muncul saat sisa waktu ≤30 menit. Baris hitung mundur tetap berada
+  di susunan panel agar muncul/hilang tanpa membangun ulang layout, dan irama
+  1 detik hanya aktif di jendela 30 menit tersebut.
+- Tes regresi untuk ambang 30 menit, visibilitas baris/pill, a11y, dan irama
+  timer mode ringkas.
+
 ## [1.3.1] - 2026-12-19
 
 ### Diperbaiki

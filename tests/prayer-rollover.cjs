@@ -542,6 +542,29 @@ assert.ok(urgentPill._rects.some(r => r[0] === 'fill'), 'latar pill harus digamb
         diffSec: 600, progress: 0.5,
     });
     assert.equal(countdown.accessible_name, 'Maghrib 18:16');
+    assert.equal(countdown._panelCountRow.visible, false);
+
+    // Mode nama+jam 30 menit: di atas ambang tidak menyebut/menampilkan hitung mundur.
+    countdown._renderPanelWidget({
+        config: { LANGUAGE: 'id', PANEL_MODE: 'name-time-30', PANEL_DATE_ROTATION: false },
+        loc, schedule: december, now: nowStub,
+        nextP: { id: 'maghrib', name: 'Maghrib', time: '18:16' },
+        diffSec: 1801, progress: 0.5,
+    });
+    assert.equal(countdown.accessible_name, 'Maghrib 18:16');
+    assert.equal(countdown._panelCountLabel.visible, false);
+    assert.equal(countdown._panelCountRow.visible, false);
+
+    // Di bawah ambang (≤30 menit) baris hitung mundur muncul kembali.
+    countdown._renderPanelWidget({
+        config: { LANGUAGE: 'id', PANEL_MODE: 'name-time-30', PANEL_DATE_ROTATION: false },
+        loc, schedule: december, now: nowStub,
+        nextP: { id: 'maghrib', name: 'Maghrib', time: '18:16' },
+        diffSec: 600, progress: 0.5,
+    });
+    assert.equal(countdown.accessible_name, 'Maghrib 18:16 00:10:00');
+    assert.equal(countdown._panelCountLabel.visible, true);
+    assert.equal(countdown._panelCountRow.visible, true);
 
     // Rotasi tanggal: nama aksesibel memuat tanggal Masehi.
     const dateMode = makeButton();
@@ -1492,6 +1515,12 @@ for (let i = 0; i <= 100; i++) {
     assert.equal(names(nameTime._box), 'textbox', 'mode nama+jam tanpa lingkaran');
     assert.equal(names(nameTime._panelTextBox), 'name,time');
 
+    // Baris hitung mundur tetap ada di susunan agar bisa muncul tanpa relayout
+    // saat sisa waktu melewati ambang 30 menit.
+    const nameTime30 = build(false, 'name-time-30');
+    assert.equal(names(nameTime30._box), 'textbox', 'mode nama+jam 30 menit tanpa lingkaran');
+    assert.equal(names(nameTime30._panelTextBox), 'name,time,count');
+
     const ringCount = build(false, 'ring-countdown');
     assert.equal(names(ringCount._box), 'ring,textbox');
     assert.equal(names(ringCount._panelTextBox), 'count');
@@ -1523,6 +1552,34 @@ for (let i = 0; i <= 100; i++) {
     assert.equal(tb._panelPulseT, 0);
 }
 
+// Mode nama+jam dengan hitung mundur: hanya terlihat pada 30 menit terakhir.
+{
+    const tb = Object.create(Button.prototype);
+    assert.equal(tb._panelCountdownVisible('full', 3600), true);
+    assert.equal(tb._panelCountdownVisible('ring-countdown', 3600), true);
+    assert.equal(tb._panelCountdownVisible('name-time', 60), false);
+    assert.equal(tb._panelCountdownVisible('name-time-30', 1801), false);
+    assert.equal(tb._panelCountdownVisible('name-time-30', 1800), true);
+    assert.equal(tb._panelCountdownVisible('name-time-30', 60), true);
+    assert.equal(tb._panelCountdownVisible('name-time-30', 0), false);
+
+    const pill = Object.create(Button.prototype);
+    pill._panelMode = 'name-time-30';
+    pill._panelCountLabel = { style_class: 'sholat-panel-countdown', style: '', visible: false };
+    pill._panelCountRow = { visible: false };
+    pill._panelPillArea = makeAreaStub();
+    pill._panelPillLightTimer = null;
+    pill._panelPillLightPhase = 0;
+    pill._panelDateMode = false;
+    pill._panelUrgent = false;
+    pill._panelPulseT = 0.5;
+    pill._applyPanelPill();
+    assert.equal(pill._panelCountRow.visible, false);
+    assert.equal(pill._panelCountLabel.visible, false);
+    assert.equal(pill._panelPillArea, null, 'pill dilepas selama hitung mundur disembunyikan');
+    assert.equal(pill._panelPulseT, 0);
+}
+
 // Irama idle: mode nama+jam tetap 10 dtk (notifikasi), mode lain mengikuti rotasi tanggal.
 {
     const tb = Object.create(Button.prototype);
@@ -1530,6 +1587,7 @@ for (let i = 0; i <= 100; i++) {
     assert.equal(tb._getPanelIdleInterval({ PANEL_MODE: 'full', PANEL_DATE_ROTATION: true }), 10);
     assert.equal(tb._getPanelIdleInterval({ PANEL_MODE: 'ring-countdown', PANEL_DATE_ROTATION: false }), 30);
     assert.equal(tb._getPanelIdleInterval({ PANEL_MODE: 'name-time', PANEL_DATE_ROTATION: false }), 10);
+    assert.equal(tb._getPanelIdleInterval({ PANEL_MODE: 'name-time-30', PANEL_DATE_ROTATION: false }), 10);
 }
 
 // Mode nama+jam tidak memaksa tick 1 detik; _update tetap dipanggil tiap irama idle.
@@ -1555,6 +1613,52 @@ for (let i = 0; i <= 100; i++) {
     tb._tick();
     assert.deepEqual(calls, ['update']);
     assert.equal(tb._currentTimerInterval, 30, 'mode nama+jam tidak boleh beralih ke tick 1 dtk');
+}
+
+// Mode nama+jam 30 menit: diam >30 menit, lalu berdetak 1 dtk saat masuk jendela.
+{
+    const runTick = diffSec => {
+        const tb = Object.create(Button.prototype);
+        tb._isDestroyed = false;
+        tb._timeoutId = 1;
+        tb._currentTimerInterval = 10;
+        tb._lastTickPrayerId = null;
+        tb._lastRawDiffSec = null;
+        tb._displayDiffSec = null;
+        tb._lastShownDiffSec = null;
+        tb._panelShowDate = false;
+        tb._panelUrgentPhase = 0;
+        tb._reducedMotion = true;
+        tb.menu = { isOpen: false };
+        tb._getNextPrayerInfo = () => ({
+            config: { PANEL_MODE: 'name-time-30', PANEL_DATE_ROTATION: true },
+            schedule: december,
+            nextP: { id: 'maghrib' },
+            diffSec,
+        });
+        tb.calls = [];
+        tb._scheduleTimer = seconds => {
+            tb._currentTimerInterval = seconds;
+            tb.calls.push(`timer:${seconds}`);
+        };
+        tb._renderPanelWidget = () => tb.calls.push('render');
+        tb._syncOpenPrayerCard = () => tb.calls.push('card');
+        tb._checkNotifications = () => tb.calls.push('notify');
+        tb._update = () => tb.calls.push('update');
+        tb._buildMenu = () => {};
+        tb._tick();
+        return tb;
+    };
+
+    const idle = runTick(1801);
+    assert.deepEqual(idle.calls, ['update'], 'di atas 30 menit panel memakai irama idle');
+    assert.equal(idle._currentTimerInterval, 10);
+    assert.equal(idle._panelShowDate, false, 'tanpa rotasi tanggal pada mode ringkas');
+
+    const ticking = runTick(1800);
+    assert.ok(ticking.calls.includes('timer:1') && ticking.calls.includes('render'),
+        'masuk 30 menit terakhir harus mulai hitung mundur 1 dtk');
+    assert.equal(ticking._currentTimerInterval, 1);
 }
 
 // Regresi umpan balik uji live: navigasi kartu konsisten di semua kartu,

@@ -1115,7 +1115,7 @@ class SholatNextButton extends PanelMenu.Button {
     _getPanelIdleInterval(config) {
         const mode = config ? (config.PANEL_MODE || 'full') : 'full';
         // Mode nama + jam tetap memakai 10 detik agar pemeriksaan notifikasi tidak terlambat.
-        if (mode === 'name-time') return 10;
+        if (mode === 'name-time' || mode === 'name-time-30') return 10;
         return config && config.PANEL_DATE_ROTATION ? 10 : 30;
     }
 
@@ -1286,8 +1286,10 @@ class SholatNextButton extends PanelMenu.Button {
         this._panelTextBox.remove_all_children();
 
         // Mode panel: full = ring + nama + jam + hitung mundur; name-time = nama + jam;
+        // name-time-30 = nama + jam, hitung mundur hanya 30 menit terakhir;
         // ring-countdown = ring + hitung mundur.
-        const showRing = mode !== 'name-time';
+        const compactNameTime = mode === 'name-time' || mode === 'name-time-30';
+        const showRing = !compactNameTime;
         const showName = mode !== 'ring-countdown';
         const showTime = mode !== 'ring-countdown';
         const showCount = mode !== 'name-time';
@@ -1378,6 +1380,13 @@ class SholatNextButton extends PanelMenu.Button {
         return diffSec > 0;
     }
 
+    // Mode name-time-30 menyembunyikan hitung mundur hingga 30 menit terakhir.
+    _panelCountdownVisible(mode, diffSec) {
+        if (mode === 'name-time') return false;
+        if (mode === 'name-time-30') return diffSec > 0 && diffSec <= 30 * 60;
+        return true;
+    }
+
     _refreshOpenCardCountdown(info, updateHeader = true) {
         if (!this.menu.isOpen || !this._cardPrayerInfo) return false;
         const previous = this._cardPrayerInfo;
@@ -1440,9 +1449,11 @@ class SholatNextButton extends PanelMenu.Button {
         const { config, loc, schedule, now, nextP, diffSec, progress } = info;
         this._applyPanelAppearance(config);
         const panelMode = config.PANEL_MODE || 'full';
-        const isUrgent = !!(schedule && diffSec <= 600 && diffSec > 0 && nextP.id !== 'terbit');
-        const actuallyShowDate = Boolean(panelMode !== 'name-time' && schedule && !isUrgent
-            && config.PANEL_DATE_ROTATION && showDate);
+        const showCountdown = this._panelCountdownVisible(panelMode, diffSec);
+        const isUrgent = !!(schedule && showCountdown && diffSec <= 600 && diffSec > 0
+            && nextP.id !== 'terbit');
+        const actuallyShowDate = Boolean(panelMode !== 'name-time' && panelMode !== 'name-time-30'
+            && schedule && !isUrgent && config.PANEL_DATE_ROTATION && showDate);
 
         this._panelProgress = schedule ? progress : 0;
         this._panelUrgent = isUrgent;
@@ -1507,23 +1518,21 @@ class SholatNextButton extends PanelMenu.Button {
                 setStyleClass(this._panelTimeLabel, 'sholat-panel-time');
                 if (!this._panelTimeLabel.visible) this._panelTimeLabel.visible = true;
 
-                const countdownText = this._formatPanelCountdown(diffSec);
+                const countdownText = showCountdown ? this._formatPanelCountdown(diffSec) : '';
                 setText(this._panelCountLabel, countdownText);
                 setStyleClass(
                     this._panelCountLabel,
                     isUrgent ? 'sholat-panel-countdown-urgent' : 'sholat-panel-countdown'
                 );
-                if (!this._panelCountLabel.visible) this._panelCountLabel.visible = true;
-                if (!this._panelCountRow.visible) this._panelCountRow.visible = true;
+                if (this._panelCountLabel.visible !== showCountdown)
+                    this._panelCountLabel.visible = showCountdown;
+                if (this._panelCountRow.visible !== showCountdown)
+                    this._panelCountRow.visible = showCountdown;
                 this._panelDateMode = false;
                 // Jangan reset fase denyut di sini: _tick sudah memajukannya; hanya reset bila keluar jendela.
                 if (!isUrgent) this._panelUrgentPhase = 0;
                 this._panelUrgent = isUrgent;
-                a11yName = loc.a11y.panel(
-                    nextP.name,
-                    nextP.time,
-                    panelMode === 'name-time' ? '' : countdownText
-                );
+                a11yName = loc.a11y.panel(nextP.name, nextP.time, countdownText);
             }
             this._setA11yName(this, a11yName);
             this._applyPanelPill();
@@ -1580,7 +1589,8 @@ class SholatNextButton extends PanelMenu.Button {
         if (diffSec !== rawDiff) info.diffSec = diffSec;
         this._lastShownDiffSec = diffSec;
 
-        const isTicking = !!(schedule && (config.PANEL_MODE || 'full') !== 'name-time'
+        const panelMode = config.PANEL_MODE || 'full';
+        const isTicking = !!(schedule && this._panelCountdownVisible(panelMode, diffSec)
             && this._isCountdownTicking(diffSec));
 
         if (isTicking) {
@@ -1610,7 +1620,8 @@ class SholatNextButton extends PanelMenu.Button {
                 this._scheduleTimer(this._getPanelIdleInterval(config));
             }
             // Exact prayer rollover or normal 10s/30s cadence: ALWAYS update immediately (no early return)
-            if (prayerChanged || !config.PANEL_DATE_ROTATION || (config.PANEL_MODE || 'full') === 'name-time') {
+            if (prayerChanged || !config.PANEL_DATE_ROTATION
+                || panelMode === 'name-time' || panelMode === 'name-time-30') {
                 this._panelShowDate = false;
             } else {
                 this._panelShowDate = !this._panelShowDate;
@@ -1973,7 +1984,8 @@ class SholatNextButton extends PanelMenu.Button {
 
         // 5. Sync timer cadence & update top panel widget
         // Sisa > 0 dan hitung mundur tampil -> debung 1 detik; selebihnya irama idle 10/30.
-        const panelShowsCountdown = (config.PANEL_MODE || 'full') !== 'name-time';
+        const panelShowsCountdown = this._panelCountdownVisible(
+            config.PANEL_MODE || 'full', diffSec);
         const desiredInterval = (diffSec > 0 && panelShowsCountdown)
             ? 1
             : this._getPanelIdleInterval(config);
